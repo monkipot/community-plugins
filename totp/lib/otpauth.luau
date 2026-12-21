@@ -58,7 +58,7 @@ function M.normalizeSecret(raw: string)
   return cleaned, nil
 end
 
-local function normalizeAccount(account)
+local function normalizeAccount(account, opts)
   if type(account) ~= "table" then
     return nil, err("invalid_account", "account must be a table")
   end
@@ -68,9 +68,13 @@ local function normalizeAccount(account)
     return nil, err("unknown_type", `unknown type "{tostring(account.type)}" (expected totp or hotp)`)
   end
 
-  local secret, secretErr = M.normalizeSecret(tostring(present(account.secret) or ""))
-  if not secret then
-    return nil, secretErr
+  local secret = nil
+  if not (opts and opts.metaOnly) then
+    local secretErr
+    secret, secretErr = M.normalizeSecret(tostring(present(account.secret) or ""))
+    if not secret then
+      return nil, secretErr
+    end
   end
 
   local algorithm = ALGORITHMS[string.upper(tostring(present(account.algorithm) or "SHA1"))]
@@ -109,15 +113,18 @@ local function normalizeAccount(account)
     if period == nil or period % 1 ~= 0 or period < 1 or period > 86400 then
       return nil, err("invalid_param", "period must be an integer number of seconds between 1 and 86400")
     end
-    return {
+    local row = {
       type = "TOTP",
       issuer = issuer,
       label = label,
-      secret = secret,
       algorithm = algorithm,
       digits = digits,
       period = period,
     }
+    if secret ~= nil then
+      row.secret = secret
+    end
+    return row
   end
 
   local counterRaw = present(account.counter)
@@ -128,15 +135,18 @@ local function normalizeAccount(account)
   if counter == nil or counter % 1 ~= 0 or counter < 0 then
     return nil, err("invalid_param", "counter must be a non-negative integer")
   end
-  return {
+  local row = {
     type = "HOTP",
     issuer = issuer,
     label = label,
-    secret = secret,
     algorithm = algorithm,
     digits = digits,
     counter = counter,
   }
+  if secret ~= nil then
+    row.secret = secret
+  end
+  return row
 end
 
 function M.isOtpauth(text): boolean
@@ -229,5 +239,9 @@ function M.serialize(account: any)
 end
 
 M.normalize = normalizeAccount
+
+function M.normalizeMeta(account: any)
+  return normalizeAccount(account, { metaOnly = true })
+end
 
 return M

@@ -230,6 +230,32 @@ t.test("normalize coerces raw importer rows", function()
   })
 end)
 
+t.test("normalizeMeta validates index rows without a secret", function()
+  local row, e = otpauth.normalizeMeta({
+    id = "a1",
+    type = "totp",
+    issuer = "A",
+    label = "alice",
+    algorithm = "sha256",
+    digits = "8",
+    period = "60",
+  })
+  t.eq(e, nil)
+  t.eq(row, {
+    type = "TOTP",
+    issuer = "A",
+    label = "alice",
+    algorithm = "SHA256",
+    digits = 8,
+    period = 60,
+  })
+  t.eq(row.secret, nil)
+  local _, e2 = otpauth.normalizeMeta({ type = "totp", secret = "JBSWY3DPEHPK3PXP", digits = 7 })
+  t.eq(e2.code, "invalid_param")
+  local _, e3 = otpauth.normalizeMeta({ type = "hotp", label = "x", secret = "JBSWY3DPEHPK3PXP" })
+  t.eq(e3.code, "missing_counter")
+end)
+
 t.test("isOtpauth dispatches otpauth URIs but not migration URIs", function()
   t.eq(otpauth.isOtpauth("otpauth://totp/A?secret=X"), true)
   t.eq(otpauth.isOtpauth("  \n otpauth://totp/A?secret=X"), true)

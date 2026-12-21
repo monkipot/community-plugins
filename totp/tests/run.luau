@@ -6,6 +6,8 @@ require("./otpauth_spec")
 require("./codegen_spec")
 require("./base64_spec")
 require("./vault_spec")
+require("./keyring_spec")
+require("./store_spec")
 
 local failed = t.run()
 if failed > 0 then
