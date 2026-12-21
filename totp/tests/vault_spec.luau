@@ -286,7 +286,7 @@ t.test("save fails closed on rand, derive, encrypt or mac failures", function()
     { opts = { argon2Out = "garbage" }, code = "derive_failed", removed = 14 },
     { opts = { encExit = 1 }, code = "encrypt_failed", removed = 14 },
     { opts = { macOut = "zz\n" }, code = "mac_failed", removed = 14 },
-    { opts = { writeOk = false }, code = "write_failed", removed = 7 },
+    { opts = { writeOk = false }, code = "write_failed", removed = 14 },
   }
   for _, case in cases do
     local deps = fakeDeps(case.opts)

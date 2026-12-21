@@ -79,7 +79,7 @@ function M.generate(
     callback(nil, err("missing_secret", "no seed provided"))
     return
   end
-  local normalized, normErr = otpauth.normalize(account)
+  local normalized, normErr = otpauth.normalizeMeta(account)
   if normalized == nil then
     callback(nil, normErr)
     return

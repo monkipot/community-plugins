@@ -1,0 +1,225 @@
+--!nonstrict
+
+local t = require("./support/t")
+local hostLib = require("./support/host")
+local loader = require("./support/loader")
+local sources = require("../_generated/sources")
+
+local SEED = "JBSWY3DPEHPK3PXP"
+local SALT = string.rep("ab", 16)
+local IV = string.rep("cd", 16)
+local PAYLOAD = '{"a1":"' .. SEED .. '"}'
+local ACCOUNTS_JSON = '{"schema":1,"accounts":[{"id":"a1","type":"totp","issuer":"Example","label":"alice","algorithm":"sha1","digits":6,"period":30,"storage":"vault"}]}'
+
+local function b64encode(bytes: string): string
+  local map = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  local out = {}
+  local acc, bits = 0, 0
+  for i = 1, #bytes do
+    acc = acc * 256 + string.byte(bytes, i)
+    bits += 8
+    while bits >= 6 do
+      bits -= 6
+      local value = math.floor(acc / 2 ^ bits) % 64
+      table.insert(out, string.sub(map, value + 1, value + 1))
+      acc = acc % 2 ^ bits
+    end
+  end
+  if bits > 0 then
+    local value = math.floor(acc * 2 ^ (6 - bits)) % 64
+    table.insert(out, string.sub(map, value + 1, value + 1))
+  end
+  return table.concat(out)
+end
+
+local function hexOf(bytes: string): string
+  local out = {}
+  for i = 1, #bytes do
+    table.insert(out, string.format("%02x", string.byte(bytes, i)))
+  end
+  return table.concat(out)
+end
+
+local function bytes64(fill: number): string
+  local parts = {}
+  for _ = 1, 64 do
+    table.insert(parts, string.char(fill))
+  end
+  return table.concat(parts)
+end
+
+local DERIVED_OK = hexOf((function()
+  local parts = {}
+  for i = 0, 63 do
+    table.insert(parts, string.char(i))
+  end
+  return table.concat(parts)
+end)())
+local DERIVED_WRONG = hexOf(bytes64(0xfe))
+local ARGON2_OK = `$argon2id$v=19$m=19456,t=2,p=1$c2FsdA${b64encode((function()
+  local parts = {}
+  for i = 0, 63 do
+    table.insert(parts, string.char(i))
+  end
+  return table.concat(parts)
+end)())}`
+local ARGON2_WRONG = `$argon2id$v=19$m=19456,t=2,p=1$c2FsdA${b64encode(bytes64(0xfe))}`
+local KEY2_OK = string.sub(DERIVED_OK, 65, 128)
+
+local function startService(config, files)
+  local host = hostLib.new()
+  if config then
+    for k, v in config do
+      host.config[k] = v
+    end
+  end
+  if files then
+    for k, v in files do
+      host.files[k] = v
+    end
+  end
+  local runtime = loader.entry(sources, host, "service.luau").start()
+  return host, runtime
+end
+
+local function startUnlocked(host, runtime)
+  local vault = runtime.require("lib/vault" .. ".luau")
+  host.files["/data/vault.enc"] = vault.buildHeader(SALT, IV, vault.DEFAULT_PARAMS) .. "CIPHERTEXT" .. KEY2_OK
+  host.files["/data/accounts.json"] = ACCOUNTS_JSON
+  host.command({ action = "unlock", pin = "1234" })
+  t.eq(host.finish("argon2", { exitCode = 0, stdout = ARGON2_OK }), true)
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("dgst", function(p)
+    return { exitCode = 0, stdout = (host.files[p.argv[6]] or "") .. "\n" }
+  end), true)
+  t.eq(host.finish("enc -d", { exitCode = 0 }, function(p)
+    host.files[p.argv[8]] = PAYLOAD
+  end), true)
+  t.eq(host.state.lock.unlocked, true)
+end
+
+t.test("start publishes an empty index and a locked vault", function()
+  local host = startService()
+  t.eq(host.state.lock.unlocked, false)
+  t.eq(host.state.lock.mode, "vault")
+  t.eq(host.state.index.accounts, {})
+  t.eq(host.state.codes.codes, {})
+end)
+
+t.test("unlock with a wrong PIN publishes auth_failed and stays locked", function()
+  local host, runtime = startService()
+  local vault = runtime.require("lib/vault" .. ".luau")
+  host.files["/data/vault.enc"] = vault.buildHeader(SALT, IV, vault.DEFAULT_PARAMS) .. "CIPHERTEXT" .. KEY2_OK
+  host.command({ action = "unlock", pin = "9999" })
+  t.eq(host.finish("argon2", { exitCode = 0, stdout = ARGON2_WRONG }), true)
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("dgst", function(p)
+    return { exitCode = 0, stdout = (host.files[p.argv[6]] or "") .. "\n" }
+  end), true)
+  t.eq(host.state.lock.unlocked, false)
+  t.eq(host.state.lock.error, "auth_failed")
+  local sawDecrypt = false
+  for _, process in host.processes do
+    if string.find(table.concat(process.argv, " "), "enc -d", 1, true) then
+      sawDecrypt = true
+    end
+  end
+  t.eq(sawDecrypt, false)
+end)
+
+t.test("unlock with the right PIN unlocks, resolves codes, idle locks, exit purges", function()
+  local host, runtime = startService(nil, { ["/data/accounts.json"] = ACCOUNTS_JSON })
+  startUnlocked(host, runtime)
+
+  host.command({ action = "generate", ids = { "a1" } })
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("oathtool", { exitCode = 0, stdout = "123456\n" }), true)
+  t.eq(host.state.codes.codes, { a1 = "123456" })
+
+  t.eq(#host.idleWatches, 1)
+  t.eq(host.idleWatches[1].seconds, 300)
+  host.idleWatches[1].callback(true)
+  t.eq(host.state.lock.unlocked, false)
+  t.eq(host.state.codes.codes, {})
+
+  host.files["/data/vault-pin.tmp"] = "leftover"
+  runtime.call("onExit", 0, "shutdown")
+  t.eq(host.files["/data/vault-pin.tmp"], nil)
+end)
+
+t.test("copied schedules an erase that clears only an unchanged clipboard", function()
+  local host, runtime = startService({ clipboard_clear_seconds = 10 }, { ["/data/accounts.json"] = ACCOUNTS_JSON })
+  startUnlocked(host, runtime)
+  host.command({ action = "generate", ids = { "a1" } })
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("oathtool", { exitCode = 0, stdout = "123456\n" }), true)
+
+  host.command({ action = "copied", id = "a1" })
+  host.clock += 10_000
+  host.clipboard = "something else"
+  runtime.call("update")
+  t.eq(host.clipboard, "something else")
+  host.clipboard = "123456"
+  host.command({ action = "copied", id = "a1" })
+  host.clock += 10_000
+  runtime.call("update")
+  t.eq(host.clipboard, "")
+  t.eq(host.clipboardHistory[1], "")
+end)
+
+t.test("keyring mode starts unlocked; add and remove go through secret-tool", function()
+  local host = startService({ storage_mode = "keyring" })
+  t.eq(host.state.lock.unlocked, true)
+
+  host.command({ action = "add", issuer = "GitHub", label = "perso", type = "totp", seed = SEED })
+  t.eq(host.finish("rand", { exitCode = 0, stdout = string.rep("ab", 16) }), true)
+  host.drain("chmod", { exitCode = 0 })
+  local sawStoreScript = false
+  for _, process in host.processes do
+    if string.find(table.concat(process.argv, " "), "secret-tool store", 1, true) then
+      sawStoreScript = true
+      t.eq(string.find(table.concat(process.argv, " "), SEED, 1, true), nil)
+    end
+  end
+  t.eq(sawStoreScript, true)
+  t.eq(host.files["/data/keyring-seed-abababababababababababababababab.tmp"], SEED)
+  t.eq(host.finish("secret-tool store", { exitCode = 0 }), true)
+  host.drain("chmod", { exitCode = 0 })
+
+  local idx = host.state.index
+  t.eq(#idx.accounts, 1)
+  t.eq(idx.accounts[1].issuer, "GitHub")
+  local id = idx.accounts[1].id
+  t.eq(#id, 32)
+
+  host.command({ action = "remove", id = id })
+  t.eq(host.finish("secret-tool clear", { exitCode = 0 }), true)
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(#host.state.index.accounts, 0)
+end)
+
+t.test("add in vault mode writes the seed into a re-encrypted vault", function()
+  local host, runtime = startService(nil, { ["/data/accounts.json"] = ACCOUNTS_JSON })
+  startUnlocked(host, runtime)
+
+  host.command({ action = "add", issuer = "GitHub", label = "perso", type = "totp", seed = SEED })
+  t.eq(host.finish("rand", { exitCode = 0, stdout = string.rep("cd", 16) }), true)
+  t.eq(host.finish("rand", { exitCode = 0, stdout = IV }), true)
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("enc -aes", { exitCode = 0 }, function(p)
+    host.files[p.argv[8]] = "CIPHERTEXT2"
+  end), true)
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("dgst", function(p)
+    return { exitCode = 0, stdout = (host.files[p.argv[6]] or "") .. "\n" }
+  end), true)
+  host.drain("chmod", { exitCode = 0 })
+
+  local blob = host.files["/data/vault.enc"]
+  t.eq(string.sub(blob or "", 1, 6), "NCTOTP")
+  local idx = host.state.index
+  t.eq(#idx.accounts, 2)
+  t.eq(idx.accounts[2].issuer, "GitHub")
+end)
+
+return {}

@@ -138,10 +138,7 @@ function M.buildMacArgv(macInputPath: string, keyPath: string): { string }
   }
 end
 
-local function checkPrereqs(deps, pin: string?)
-  if pin == nil or pin == "" then
-    return err("missing_pin", "no PIN provided")
-  end
+local function checkDeps(deps)
   if not deps.commandExists("argon2") or not deps.commandExists("openssl") then
     return err("missing_dependency", "argon2 and openssl are required")
   end
@@ -150,6 +147,13 @@ local function checkPrereqs(deps, pin: string?)
     return err("data_dir_unavailable", "plugin data dir is unavailable")
   end
   return nil, dir
+end
+
+local function checkPrereqs(deps, pin: string?)
+  if pin == nil or pin == "" then
+    return err("missing_pin", "no PIN provided")
+  end
+  return checkDeps(deps)
 end
 
 local function paths(dir: string)
@@ -217,8 +221,81 @@ local function deriveKeys(deps, p, pin: string, saltHex: string, params, callbac
       callback(nil, err("derive_failed", "argon2 output could not be parsed"))
       return
     end
-    callback(derivedHex, nil)
+    local key1, key2 = M.keySplit(derivedHex)
+    if key1 == nil then
+      callback(nil, err("derive_failed", "derived key has an unexpected length"))
+      return
+    end
+    callback({ saltHex = saltHex, encHex = key1, macHex = key2 }, nil)
   end, TIMEOUT_MS)
+end
+
+local function seal(deps, p, saltHex: string, ivHex: string, keys: any, payloadText: string, securePin: boolean, callback)
+  if not deps.writeFile(p.plain, payloadText) then
+    callback(err("write_failed", "failed to write the vault payload"))
+    return
+  end
+  if not deps.writeFile(p.key1, keys.encHex) or not deps.writeFile(p.key2, keys.macHex) then
+    cleanup(deps, p)
+    callback(err("write_failed", "failed to write key files"))
+    return
+  end
+  local staged = { p.plain, p.key1, p.key2 }
+  if securePin then
+    table.insert(staged, 1, p.pin)
+  end
+  secure(deps, staged, function(secureErr)
+    if secureErr then
+      cleanup(deps, p)
+      callback(secureErr)
+      return
+    end
+    deps.runAsync(M.buildEncArgv(p.plain, p.key1, ivHex, p.cipher), function(encResult)
+      if encResult == nil or encResult.timedOut or encResult.exitCode ~= 0 then
+        cleanup(deps, p)
+        callback(err("encrypt_failed", "openssl enc failed"))
+        return
+      end
+      local ciphertext = deps.readFile(p.cipher)
+      if ciphertext == nil then
+        cleanup(deps, p)
+        callback(err("encrypt_failed", "ciphertext file is missing"))
+        return
+      end
+      local header = buildHeader(saltHex, ivHex, M.DEFAULT_PARAMS)
+      if not deps.writeFile(p.macin, header .. ciphertext) then
+        cleanup(deps, p)
+        callback(err("write_failed", "failed to write MAC input"))
+        return
+      end
+      secure(deps, { p.macin }, function(secureErr2)
+        if secureErr2 then
+          cleanup(deps, p)
+          callback(secureErr2)
+          return
+        end
+        deps.runAsync(M.buildMacArgv(p.macin, p.key2), function(macResult)
+          local tag = if macResult ~= nil and not macResult.timedOut and macResult.exitCode == 0
+            then M.parseMacOutput(macResult.stdout)
+            else nil
+          if tag == nil then
+            cleanup(deps, p)
+            callback(err("mac_failed", "HMAC computation failed"))
+            return
+          end
+          if not deps.writeFile(p.vault, header .. ciphertext .. tag) then
+            cleanup(deps, p)
+            callback(err("write_failed", "failed to write the vault file"))
+            return
+          end
+          secure(deps, { p.vault }, function(secureErr3)
+            cleanup(deps, p)
+            callback(secureErr3)
+          end)
+        end, TIMEOUT_MS)
+      end)
+    end, TIMEOUT_MS)
+  end)
 end
 
 function M.save(deps: any, pin: string?, payloadText: string, callback: ({ code: string, message: string }?) -> ())
@@ -229,10 +306,6 @@ function M.save(deps: any, pin: string?, payloadText: string, callback: ({ code:
   end
   local p = paths(dir)
   cleanup(deps, p)
-  if not deps.writeFile(p.plain, payloadText) then
-    callback(err("write_failed", "failed to write the vault payload"))
-    return
-  end
   randHex(deps, function(saltHex, saltErr)
     if saltErr then
       cleanup(deps, p)
@@ -245,84 +318,44 @@ function M.save(deps: any, pin: string?, payloadText: string, callback: ({ code:
         callback(ivErr)
         return
       end
-      deriveKeys(deps, p, pin, saltHex, M.DEFAULT_PARAMS, function(derivedHex, deriveErr)
+      deriveKeys(deps, p, pin, saltHex, M.DEFAULT_PARAMS, function(keys, deriveErr)
         if deriveErr then
           cleanup(deps, p)
           callback(deriveErr)
           return
         end
-        local key1, key2 = M.keySplit(derivedHex)
-        if key1 == nil then
-          cleanup(deps, p)
-          callback(err("derive_failed", "derived key has an unexpected length"))
-          return
-        end
-        if not deps.writeFile(p.key1, key1) or not deps.writeFile(p.key2, key2) then
-          cleanup(deps, p)
-          callback(err("write_failed", "failed to write key files"))
-          return
-        end
-        secure(deps, { p.pin, p.plain, p.key1, p.key2 }, function(secureErr)
-          if secureErr then
-            cleanup(deps, p)
-            callback(secureErr)
-            return
-          end
-          deps.runAsync(M.buildEncArgv(p.plain, p.key1, ivHex, p.cipher), function(encResult)
-            if encResult == nil or encResult.timedOut or encResult.exitCode ~= 0 then
-              cleanup(deps, p)
-              callback(err("encrypt_failed", "openssl enc failed"))
-              return
-            end
-            local ciphertext = deps.readFile(p.cipher)
-            if ciphertext == nil then
-              cleanup(deps, p)
-              callback(err("encrypt_failed", "ciphertext file is missing"))
-              return
-            end
-            local header = buildHeader(saltHex, ivHex, M.DEFAULT_PARAMS)
-            if not deps.writeFile(p.macin, header .. ciphertext) then
-              cleanup(deps, p)
-              callback(err("write_failed", "failed to write MAC input"))
-              return
-            end
-            secure(deps, { p.macin }, function(secureErr2)
-              if secureErr2 then
-                cleanup(deps, p)
-                callback(secureErr2)
-                return
-              end
-              deps.runAsync(M.buildMacArgv(p.macin, p.key2), function(macResult)
-                local tag = if macResult ~= nil and not macResult.timedOut and macResult.exitCode == 0
-                  then M.parseMacOutput(macResult.stdout)
-                  else nil
-                if tag == nil then
-                  cleanup(deps, p)
-                  callback(err("mac_failed", "HMAC computation failed"))
-                  return
-                end
-                if not deps.writeFile(p.vault, header .. ciphertext .. tag) then
-                  cleanup(deps, p)
-                  callback(err("write_failed", "failed to write the vault file"))
-                  return
-                end
-                secure(deps, { p.vault }, function(secureErr3)
-                  cleanup(deps, p)
-                  callback(secureErr3)
-                end)
-              end, TIMEOUT_MS)
-            end)
-          end, TIMEOUT_MS)
-        end)
+        seal(deps, p, saltHex, ivHex, keys, payloadText, true, callback)
       end)
     end)
+  end)
+end
+
+function M.saveWithKeys(deps: any, keys: any, payloadText: string, callback: ({ code: string, message: string }?) -> ())
+  local preErr, dir = checkDeps(deps)
+  if preErr then
+    callback(preErr)
+    return
+  end
+  if type(keys) ~= "table" or type(keys.saltHex) ~= "string" or type(keys.encHex) ~= "string" or type(keys.macHex) ~= "string" then
+    callback(err("vault_locked", "no unlocked vault key material is available"))
+    return
+  end
+  local p = paths(dir)
+  cleanup(deps, p)
+  randHex(deps, function(ivHex, ivErr)
+    if ivErr then
+      cleanup(deps, p)
+      callback(ivErr)
+      return
+    end
+    seal(deps, p, keys.saltHex, ivHex, keys, payloadText, false, callback)
   end)
 end
 
 function M.load(
   deps: any,
   pin: string?,
-  callback: (string?, { code: string, message: string }?) -> ()
+  callback: (string?, { code: string, message: string }?, any?) -> ()
 )
   local preErr, dir = checkPrereqs(deps, pin)
   if preErr then
@@ -341,19 +374,13 @@ function M.load(
     callback(nil, parseErr)
     return
   end
-  deriveKeys(deps, p, pin, vault.saltHex, vault.params, function(derivedHex, deriveErr)
+  deriveKeys(deps, p, pin, vault.saltHex, vault.params, function(keys, deriveErr)
     if deriveErr then
       cleanup(deps, p)
       callback(nil, deriveErr)
       return
     end
-    local key1, key2 = M.keySplit(derivedHex)
-    if key1 == nil then
-      cleanup(deps, p)
-      callback(nil, err("derive_failed", "derived key has an unexpected length"))
-      return
-    end
-    if not deps.writeFile(p.key1, key1) or not deps.writeFile(p.key2, key2) then
+    if not deps.writeFile(p.key1, keys.encHex) or not deps.writeFile(p.key2, keys.macHex) then
       cleanup(deps, p)
       callback(nil, err("write_failed", "failed to write key files"))
       return
@@ -400,7 +427,7 @@ function M.load(
             callback(nil, err("decrypt_failed", "plaintext file is missing"))
             return
           end
-          callback(payload, nil)
+          callback(payload, nil, keys)
         end, TIMEOUT_MS)
       end, TIMEOUT_MS)
     end)
