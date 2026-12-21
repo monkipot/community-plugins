@@ -222,4 +222,53 @@ t.test("add in vault mode writes the seed into a re-encrypted vault", function()
   t.eq(idx.accounts[2].issuer, "GitHub")
 end)
 
+t.test("import stages from a data-dir file, previews without secrets, applies on confirm", function()
+  local host = startService({ storage_mode = "keyring" })
+  host.files["/data/import-1.tmp"] = table.concat({
+    "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub",
+    "otpauth://totp/Bad?secret=!!",
+  }, "\n")
+
+  host.command({ action = "import", file = "/data/import-1.tmp" })
+  host.drain("chmod", { exitCode = 0 })
+  local preview = host.state.import_preview
+  t.eq(preview ~= nil and preview.batch ~= nil, true)
+  t.eq(#preview.accounts, 1)
+  t.eq(preview.accounts[1].issuer, "GitHub")
+  t.eq(preview.accounts[1].secret, nil)
+  t.eq(#preview.rejected, 1)
+  t.eq(preview.rejected[1].reason, "invalid_secret")
+  t.eq(host.files["/data/import-1.tmp"], nil)
+
+  host.command({ action = "import_confirm", batch = preview.batch })
+  host.drain("rand", { exitCode = 0, stdout = string.rep("ef", 16) })
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("secret-tool store", { exitCode = 0 }), true)
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(#host.state.index.accounts, 1)
+  t.eq(host.state.import_preview.done, true)
+  t.eq(host.state.index.accounts[1].secret, nil)
+end)
+
+t.test("import rejects files outside the data dir and previews duplicates", function()
+  local host = startService({ storage_mode = "keyring" }, {
+    ["/data/accounts.json"] = '{"schema":1,"accounts":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","type":"totp","issuer":"GitHub","label":"alice","algorithm":"sha1","digits":6,"period":30,"storage":"keyring"}]}',
+  })
+  host.command({ action = "import", file = "/etc/shadow" })
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.state.import_preview, nil)
+
+  host.files["/data/import-2.tmp"] = "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
+  host.command({ action = "import", file = "/data/import-2.tmp" })
+  host.drain("chmod", { exitCode = 0 })
+  local preview = host.state.import_preview
+  t.eq(#preview.accounts, 0)
+  t.eq(#preview.duplicates, 1)
+  t.eq(preview.duplicates[1].issuer, "GitHub")
+
+  host.command({ action = "import_cancel", batch = preview.batch })
+  t.eq(host.state.import_preview.cancelled, true)
+  t.eq(#host.state.index.accounts, 1)
+end)
+
 return {}

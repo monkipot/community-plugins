@@ -9,6 +9,7 @@ M.PANEL_ID = "monkipot/totp:panel"
 M.INDEX = "index"
 M.LOCK = "lock"
 M.CODES = "codes"
+M.IMPORT = "import_preview"
 M.COMMAND = "command"
 
 function M.publish(key: string, value: any)

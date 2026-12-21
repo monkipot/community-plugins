@@ -5,6 +5,7 @@ local codegen = require("./lib/codegen.luau")
 local vault = require("./lib/vault.luau")
 local keyring = require("./lib/keyring.luau")
 local store = require("./lib/store.luau")
+local import = require("./lib/import.luau")
 
 local TICK_MS = 1000
 local ID_HEX_LEN = 32
@@ -27,6 +28,7 @@ local keyringCache = {}
 local visible = {}
 local lastSteps = {}
 local clipboardJob = nil
+local importState = nil
 
 local function rebuildRowsById()
   rowsById = {}
@@ -66,9 +68,11 @@ local function lock()
   visible = {}
   lastSteps = {}
   clipboardJob = nil
+  importState = nil
   codegen.invalidate()
   publishLock(nil)
   state.publish(state.CODES, { codes = {} })
+  state.publish(state.IMPORT, { cancelled = true })
 end
 
 local function generateOne(id: string)
@@ -267,6 +271,160 @@ local function touchAndSchedule(id: string?)
   end
 end
 
+local function fieldsOf(rows: { any })
+  local out = {}
+  for _, row in rows do
+    table.insert(out, {
+      issuer = row.issuer,
+      label = row.label,
+      type = row.type,
+      algorithm = row.algorithm,
+      digits = row.digits,
+      period = row.period,
+      counter = row.counter,
+    })
+  end
+  return out
+end
+
+local function processImport(text: string)
+  local result, dispatchErr = import.dispatch(text, noctalia.json.decode)
+  if dispatchErr ~= nil then
+    state.publish(state.IMPORT, { error = dispatchErr.code })
+    return
+  end
+  local normalized = import.normalize(result.candidates)
+  local merged = import.mergeCandidates(normalized.accounts, index.accounts)
+  local rejected = {}
+  for _, item in result.rejected do
+    table.insert(rejected, { reason = item.error.code })
+  end
+  for _, item in normalized.rejected do
+    table.insert(rejected, { reason = item.error.code })
+  end
+  local batch = noctalia.nowMs()
+  local items = {}
+  for _, account in merged.fresh do
+    table.insert(items, {
+      seed = account.secret,
+      fields = {
+        type = account.type,
+        issuer = account.issuer,
+        label = account.label,
+        algorithm = account.algorithm,
+        digits = account.digits,
+        period = account.period,
+        counter = account.counter,
+      },
+    })
+  end
+  importState = { batch = batch, items = items }
+  state.publish(state.IMPORT, {
+    batch = batch,
+    source = result.source,
+    accounts = fieldsOf(merged.fresh),
+    duplicates = fieldsOf(merged.duplicates),
+    rejected = rejected,
+  })
+end
+
+local function startImport(file: any)
+  if not unlocked then
+    noctalia.log("totp: import ignored while locked")
+    return
+  end
+  if type(file) ~= "string" then
+    return
+  end
+  local dir = noctalia.pluginDataDir()
+  if type(dir) ~= "string" or string.sub(file, 1, #dir + 1) ~= dir .. "/" then
+    noctalia.log("totp: import file outside the data dir rejected")
+    return
+  end
+  local base = string.match(file, "[^/]+$")
+  if base == nil or string.match(base, "^import%-%d+%.tmp$") == nil then
+    noctalia.log("totp: import file name rejected")
+    return
+  end
+  noctalia.runAsync({ "chmod", "600", file }, function(result)
+    local text = noctalia.readFile(file)
+    noctalia.removeFile(file)
+    if result ~= nil and not result.timedOut and result.exitCode == 0 and text ~= nil then
+      processImport(text)
+    else
+      noctalia.log("totp: import file could not be read")
+    end
+  end, 2000)
+end
+
+local function finalizeImport(batch: number, newIds: { string })
+  importState = nil
+  rebuildRowsById()
+  for _, id in newIds do
+    visible[id] = true
+    lastSteps[id] = nil
+  end
+  store.save(storeDeps, index, function(e)
+    if e ~= nil then
+      noctalia.log(`totp: index save failed: {e.message}`)
+    end
+  end)
+  persistVault()
+  publishIndex()
+  generateVisible()
+  publishCodes()
+  state.publish(state.IMPORT, { batch = batch, done = true })
+end
+
+local function importNext(queue: { any }, batch: number, newIds: { string })
+  if #queue == 0 then
+    finalizeImport(batch, newIds)
+    return
+  end
+  local item = table.remove(queue, 1)
+  noctalia.runAsync({ "openssl", "rand", "-hex", "16" }, function(result)
+    local id = string.match(result.stdout or "", "(%x+)%s*$")
+    if id == nil or #id ~= ID_HEX_LEN then
+      noctalia.log("totp: import id generation failed")
+    else
+      local storage = if storageMode == "keyring" then "keyring" else "vault"
+      local row, rowErr = store.makeRow({
+        id = id,
+        type = item.fields.type,
+        issuer = item.fields.issuer,
+        label = item.fields.label,
+        algorithm = item.fields.algorithm,
+        digits = item.fields.digits,
+        period = item.fields.period,
+        counter = item.fields.counter,
+        createdAt = noctalia.nowMs(),
+      }, storage)
+      if row == nil then
+        noctalia.log(`totp: import rejected a row: {rowErr.message}`)
+      else
+        local next, addErr = store.add(index, row)
+        if addErr ~= nil then
+          noctalia.log(`totp: import skipped a duplicate: {addErr.message}`)
+        else
+          index = next
+          table.insert(newIds, id)
+          if storage == "keyring" then
+            keyringCache[id] = item.seed
+            keyring.store(keyringDeps, id, item.seed, `authenticator {row.issuer or ""} {row.label or ""}`, function(e)
+              if e ~= nil then
+                noctalia.log(`totp: keyring store failed: {e.message}`)
+              end
+            end)
+          else
+            seeds[id] = item.seed
+          end
+        end
+      end
+    end
+    importNext(queue, batch, newIds)
+  end, 2000)
+end
+
 local function onCommand(command)
   if type(command) ~= "table" then
     return
@@ -276,6 +434,15 @@ local function onCommand(command)
     unlock(command.pin)
   elseif action == "lock" then
     lock()
+  elseif action == "import" then
+    startImport(command.file)
+  elseif action == "import_confirm" then
+    if importState ~= nil and command.batch == importState.batch then
+      importNext(importState.items, importState.batch, {})
+    end
+  elseif action == "import_cancel" then
+    importState = nil
+    state.publish(state.IMPORT, { batch = command.batch, cancelled = true })
   elseif action == "panel" then
     if command.open then
       publishIndex()
@@ -299,6 +466,8 @@ local function onCommand(command)
     touchAndSchedule(command.id)
   end
 end
+
+
 
 local TEMP_PREFIXES = { "totp-seed-", "keyring-seed-", "vault-" }
 

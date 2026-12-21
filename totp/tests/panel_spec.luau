@@ -205,4 +205,70 @@ t.test("onClose unsubscribes from ticks", function()
   t.eq(command.open, false)
 end)
 
+local function findByKey(host, key: string)
+  local found = nil
+  host.walk(host.panelTree, function(node)
+    if node.props.key == key then
+      found = node
+    end
+  end)
+  return found
+end
+
+t.test("the import button opens the screen and analyze stages the draft in a data-dir file", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "vault", error = nil })
+  publish(host, "index", { accounts = INDEX_ROWS })
+  local importButton = findByKey(host, "open-import")
+  t.eq(importButton ~= nil, true)
+  importButton.props.onClick()
+
+  local drafts = {}
+  host.walk(host.panelTree, function(node)
+    if node.kind == "input" and node.props.multiline == true then
+      table.insert(drafts, node)
+    end
+  end)
+  t.eq(#drafts, 1)
+  drafts[1].props.onChange("otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub")
+
+  local analyze = findByKey(host, "import-analyze")
+  t.eq(analyze ~= nil, true)
+  t.eq(analyze.props.enabled, true)
+  analyze.props.onClick()
+
+  local command = host.state.command
+  t.eq(command.action, "import")
+  t.eq(string.match(command.file, "^/data/import%-%d+%.tmp$") ~= nil, true)
+  t.eq(host.files[command.file], "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub")
+end)
+
+t.test("the import preview lists accounts and confirm reports the batch", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "vault", error = nil })
+  publish(host, "index", { accounts = {} })
+  local importButton = findByKey(host, "open-import")
+  importButton.props.onClick()
+
+  publish(host, "import_preview", {
+    batch = 5,
+    source = "otpauth",
+    accounts = { { issuer = "GitHub", label = "alice", type = "TOTP", algorithm = "SHA1", digits = 6, period = 30 } },
+    duplicates = { { issuer = "ACME", label = "bob", type = "TOTP", algorithm = "SHA1", digits = 6, period = 30 } },
+    rejected = { { reason = "invalid_secret" } },
+  })
+  t.eq(host.findText(host.panelTree, "GitHub · alice") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "ACME · bob") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "panel.import_rejected") ~= nil, true)
+
+  local confirm = findByKey(host, "import-confirm")
+  t.eq(confirm ~= nil, true)
+  confirm.props.onClick()
+  local command = host.state.command
+  t.eq(command.action, "import_confirm")
+  t.eq(command.batch, 5)
+end)
+
 return {}

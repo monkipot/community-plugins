@@ -22,9 +22,20 @@
     "search_placeholder": "Search accounts…",
     "copy_hint": "Copy the code",
     "empty_title": "No accounts yet",
-    "empty_body": "Import your accounts from an otpauth URI, an app export, or add one manually — from this panel once import lands, or via the service.",
+    "empty_body": "Use the import button in the header to add accounts from an otpauth URI, a Google Authenticator export, or an Aegis / 2FAS / andOTP / Bitwarden JSON export.",
     "no_match": "No account matches this search.",
-    "settings": "Open the plugin settings"
+    "settings": "Open the plugin settings",
+    "back": "Back",
+    "cancel": "Cancel",
+    "import_title": "Import accounts",
+    "import_placeholder": "Paste an otpauth:// URI, a Google Authenticator export, or an Aegis / 2FAS / andOTP / Bitwarden JSON export…",
+    "import_analyze": "Analyze",
+    "import_confirm": "Import {n} accounts",
+    "import_error": "This text could not be parsed",
+    "import_source": "Detected format: {source}",
+    "import_accounts": "{n} account(s) ready to import",
+    "import_duplicates": "{n} already present (skipped)",
+    "import_rejected": "{n} not importable"
   },
   "settings": {
     "storage_mode": {

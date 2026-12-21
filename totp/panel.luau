@@ -7,7 +7,17 @@ local parts = require("./ui/parts.luau")
 local FEEDBACK_MS = 2000
 local URGENT_MS = 5000
 
-local ctx = { query = "", draft = "", pinSeed = 0, copiedId = nil, copiedUntil = 0 }
+local ctx = {
+  query = "",
+  draft = "",
+  pinSeed = 0,
+  copiedId = nil,
+  copiedUntil = 0,
+  screen = nil,
+  importDraft = "",
+  importSeed = 0,
+  importPreview = nil,
+}
 local lock = nil
 local index = nil
 local codes = nil
@@ -130,6 +140,16 @@ local function headerRow(count: number)
     parts.title(tr("panel.title"), { flexGrow = 1 }),
     ui.label({ text = tr("panel.accounts_count", { n = count }), fontSize = 11, color = "on_surface_variant" }),
     ui.button({
+      key = "open-import",
+      glyph = "download",
+      variant = "ghost",
+      tooltip = tr("panel.import_title"),
+      onClick = function()
+        ctx.screen = "import"
+        render()
+      end,
+    }),
+    ui.button({
       glyph = "lock",
       variant = "ghost",
       tooltip = tr("panel.lock"),
@@ -218,6 +238,99 @@ local function pinScreen()
   return parts.card(children, { key = "pin", gap = 10 })
 end
 
+local function analyzeImport()
+  local dir = noctalia.pluginDataDir()
+  if type(dir) ~= "string" then
+    return
+  end
+  local path = `{dir}/import-{noctalia.nowMs()}.tmp`
+  noctalia.writeFile(path, ctx.importDraft or "")
+  state.send("import", { file = path })
+end
+
+local function closeImport()
+  if ctx.importPreview ~= nil and ctx.importPreview.batch ~= nil then
+    state.send("import_cancel", { batch = ctx.importPreview.batch })
+  end
+  ctx.screen = nil
+  ctx.importDraft = ""
+  ctx.importPreview = nil
+  ctx.importSeed += 1
+  render()
+end
+
+local function importScreen()
+  local preview = ctx.importPreview
+  local children = {}
+  table.insert(children, ui.row({ gap = 8, align = "center" }, parts.nodes(
+    ui.button({
+      glyph = "arrow-left",
+      variant = "ghost",
+      tooltip = tr("panel.back"),
+      onClick = function()
+        closeImport()
+      end,
+    }),
+    parts.title(tr("panel.import_title"), { flexGrow = 1 })
+  )))
+  if preview ~= nil and preview.error ~= nil then
+    table.insert(children, parts.banner("error", "alert-circle", tr("panel.import_error"), preview.error, "import-error"))
+  end
+  table.insert(children, ui.input({
+    key = `import-draft-{ctx.importSeed}`,
+    multiline = true,
+    height = 110,
+    placeholder = tr("panel.import_placeholder"),
+    onChange = function(value)
+      ctx.importDraft = value
+      render()
+    end,
+  }))
+  local active = preview ~= nil and preview.batch ~= nil and preview.done ~= true and preview.cancelled ~= true
+  if active then
+    local count = #(preview.accounts or {})
+    table.insert(children, parts.caption(tr("panel.import_source", { source = preview.source or "" })))
+    table.insert(children, parts.caption(tr("panel.import_accounts", { n = count }), "on_surface"))
+    table.insert(children, parts.caption(tr("panel.import_duplicates", { n = #(preview.duplicates or {}) })))
+    table.insert(children, parts.caption(tr("panel.import_rejected", { n = #(preview.rejected or {}) })))
+    for _, account in preview.accounts or {} do
+      table.insert(children, parts.caption(displayName(account), "on_surface"))
+    end
+    for _, duplicate in preview.duplicates or {} do
+      table.insert(children, parts.caption(displayName(duplicate), "on_surface_variant"))
+    end
+    table.insert(children, ui.row({ gap = 8 }, parts.nodes(
+      ui.button({
+        key = "import-confirm",
+        text = tr("panel.import_confirm", { n = count }),
+        variant = "primary",
+        enabled = count > 0,
+        onClick = function()
+          state.send("import_confirm", { batch = preview.batch })
+        end,
+      }),
+      ui.button({
+        text = tr("panel.cancel"),
+        variant = "secondary",
+        onClick = function()
+          closeImport()
+        end,
+      })
+    )))
+  else
+    table.insert(children, ui.button({
+      key = "import-analyze",
+      text = tr("panel.import_analyze"),
+      variant = "primary",
+      enabled = (ctx.importDraft or "") ~= "",
+      onClick = function()
+        analyzeImport()
+      end,
+    }))
+  end
+  return parts.card(children, { key = "import", gap = 10, flexGrow = 1 })
+end
+
 function render()
   if not isOpen then
     return
@@ -226,6 +339,8 @@ function render()
   local lockedScreen = lock ~= nil and lock.mode == "vault" and lock.unlocked ~= true
   if lockedScreen then
     table.insert(body, pinScreen())
+  elseif ctx.screen == "import" then
+    table.insert(body, importScreen())
   elseif index == nil then
     table.insert(body, parts.card({ parts.caption(tr("panel.starting")) }, { key = "starting" }))
   else
@@ -268,6 +383,17 @@ noctalia.state.watch(state.CODES, function(value)
   render()
 end)
 
+noctalia.state.watch(state.IMPORT, function(value)
+  ctx.importPreview = value
+  if value ~= nil and (value.done == true or value.cancelled == true) then
+    ctx.screen = nil
+    ctx.importDraft = ""
+    ctx.importPreview = nil
+    ctx.importSeed += 1
+  end
+  render()
+end)
+
 function onOpen(_context)
   isOpen = true
   lock = noctalia.state.get(state.LOCK)
@@ -276,6 +402,9 @@ function onOpen(_context)
   ctx.query = ""
   ctx.draft = ""
   ctx.copiedId = nil
+  ctx.screen = nil
+  ctx.importDraft = ""
+  ctx.importPreview = nil
   panel.setWantsSecondTicks(true)
   state.send("panel", { open = true })
   requestGenerate()
