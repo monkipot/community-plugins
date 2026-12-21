@@ -3,6 +3,7 @@
 local t = require("./support/t")
 
 require("./otpauth_spec")
+require("./codegen_spec")
 
 local failed = t.run()
 if failed > 0 then
