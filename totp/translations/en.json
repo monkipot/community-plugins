@@ -1,4 +1,20 @@
 {
+  "panel": {
+    "title": "Authenticator",
+    "accounts_count": "{n} accounts",
+    "starting": "Connecting to the service…",
+    "pin_placeholder": "PIN",
+    "unlock": "Unlock",
+    "wrong_pin": "Wrong PIN or corrupted vault",
+    "error_generic": "Vault error",
+    "lock": "Lock the vault",
+    "search_placeholder": "Search accounts…",
+    "copy_hint": "Copy the code",
+    "empty_title": "No accounts yet",
+    "empty_body": "Import your accounts from an otpauth URI, an app export, or add one manually — from this panel once import lands, or via the service.",
+    "no_match": "No account matches this search.",
+    "settings": "Open the plugin settings"
+  },
   "settings": {
     "storage_mode": {
       "label": "Storage",

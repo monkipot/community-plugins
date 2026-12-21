@@ -25,6 +25,12 @@ function M.new()
     clipboardHistory = {} :: { string? },
     logs = {} :: { string },
     idleWatches = {} :: { { seconds: number, callback: (boolean) -> () } },
+    osdShown = {} :: { any },
+    panelTree = nil :: any,
+    renderCount = 0,
+    secondTicks = nil :: boolean?,
+    panelClosed = false,
+    settingsOpened = false,
   }
 
   local function copy(value)
@@ -33,6 +39,17 @@ function M.new()
 
   local noctalia = {
     json = { encode = json.encode, decode = json.decode },
+    tr = function(key, subst)
+      return key .. (if subst then " " .. json.encode(subst) else "")
+    end,
+    openSettings = function()
+      host.settingsOpened = true
+    end,
+    osd = {
+      show = function(icon, value, opts)
+        table.insert(host.osdShown, { icon = icon, value = value, opts = opts })
+      end,
+    },
     nowMs = function()
       return host.clock
     end,
@@ -110,7 +127,40 @@ function M.new()
       end,
     },
   }
-  host.globals = { noctalia = noctalia }
+  local function makeNode(kind: string)
+    return function(props, children)
+      return { kind = kind, props = props or {}, children = children }
+    end
+  end
+
+  local ui = {
+    column = makeNode("column"),
+    row = makeNode("row"),
+    box = makeNode("box"),
+    label = makeNode("label"),
+    glyph = makeNode("glyph"),
+    scroll = makeNode("scroll"),
+    separator = makeNode("separator"),
+    spacer = makeNode("spacer"),
+    progress = makeNode("progress"),
+    button = makeNode("button"),
+    input = makeNode("input"),
+  }
+
+  local panelApi = {
+    render = function(tree)
+      host.panelTree = tree
+      host.renderCount += 1
+    end,
+    setWantsSecondTicks = function(wants)
+      host.secondTicks = wants
+    end,
+    close = function()
+      host.panelClosed = true
+    end,
+  }
+
+  host.globals = { noctalia = noctalia, panel = panelApi, ui = ui }
 
   function host.command(command)
     command.at = host.clock
@@ -144,6 +194,37 @@ function M.new()
       guard += 1
       assert(guard < 200, `runaway drain on {needle}`)
     end
+  end
+
+  function host.walk(tree: any, visit: (any) -> ())
+    if type(tree) ~= "table" or tree.kind == nil then
+      return
+    end
+    visit(tree)
+    for _, child in tree.children or {} do
+      host.walk(child, visit)
+    end
+  end
+
+  function host.findAll(tree: any, kind: string): { any }
+    local out = {}
+    host.walk(tree, function(node)
+      if node.kind == kind then
+        table.insert(out, node)
+      end
+    end)
+    return out
+  end
+
+  function host.findText(tree: any, needle: string): any
+    local found = nil
+    host.walk(tree, function(node)
+      local text = node.props.text
+      if type(text) == "string" and string.find(text, needle, 1, true) then
+        found = node
+      end
+    end)
+    return found
   end
 
   return host

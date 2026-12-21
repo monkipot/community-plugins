@@ -1,0 +1,208 @@
+--!nonstrict
+
+local t = require("./support/t")
+local json = require("./support/json")
+local hostLib = require("./support/host")
+local loader = require("./support/loader")
+local sources = require("../_generated/sources")
+
+local INDEX_JSON = '{"schema":1,"accounts":[{"id":"a1","type":"totp","issuer":"GitHub","label":"perso","algorithm":"sha1","digits":6,"period":30,"storage":"vault"},{"id":"a2","type":"totp","issuer":"GitLab","label":"work","algorithm":"sha256","digits":8,"period":60,"storage":"vault"}]}'
+local INDEX_ROWS = json.decode(INDEX_JSON).accounts
+
+local function startPanel(config)
+  local host = hostLib.new()
+  if config then
+    for k, v in config do
+      host.config[k] = v
+    end
+  end
+  local runtime = loader.entry(sources, host, "panel.luau").start()
+  return host, runtime
+end
+
+local function publish(host, key, value)
+  value.version = 1
+  value.at = host.clock
+  host.globals.noctalia.state.set(key, value)
+end
+
+t.test("onOpen subscribes to ticks and asks the service for the visible accounts", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  t.eq(host.secondTicks, true)
+  t.eq(host.renderCount > 0, true)
+  local command = host.state.command
+  t.eq(command.action, "generate")
+  t.eq(command.ids, {})
+end)
+
+t.test("a locked vault renders the PIN screen; typing enables unlock", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = false, mode = "vault", error = nil })
+  local inputs = host.findAll(host.panelTree, "input")
+  t.eq(#inputs, 1)
+  t.eq(inputs[1].props.placeholder, "panel.pin_placeholder")
+  t.eq(#inputs, 1)
+  t.eq(inputs[1].props.password, true)
+  local buttons = host.findAll(host.panelTree, "button")
+  local unlockEnabled = false
+  for _, button in buttons do
+    if button.props.text == "panel.unlock" then
+      unlockEnabled = button.props.enabled == true
+    end
+  end
+  t.eq(unlockEnabled, false)
+  inputs[1].props.onChange("1234")
+  buttons = host.findAll(host.panelTree, "button")
+  for _, button in buttons do
+    if button.props.text == "panel.unlock" then
+      unlockEnabled = button.props.enabled == true
+    end
+  end
+  t.eq(unlockEnabled, true)
+  local unlock = nil
+  for _, button in buttons do
+    if button.props.text == "panel.unlock" then
+      unlock = button
+    end
+  end
+  unlock.props.onClick()
+  local command = host.state.command
+  t.eq(command.action, "unlock")
+  t.eq(command.pin, "1234")
+end)
+
+t.test("the unlocked list shows rows with masked codes and a slot progress bar", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "vault", error = nil })
+  publish(host, "index", { accounts = INDEX_ROWS })
+  publish(host, "codes", { codes = { a1 = "123456", a2 = "12345678" } })
+
+  t.eq(host.findText(host.panelTree, "GitHub · perso") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "GitLab · work") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "••• •••") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "123 456") == nil, true)
+  local progress = host.findAll(host.panelTree, "progress")
+  t.eq(#progress, 2)
+  t.eq(#host.findAll(host.panelTree, "button") >= 2, true)
+end)
+
+t.test("the reveal setting shows grouped codes in plain sight", function()
+  local host, runtime = startPanel({ reveal_codes = true })
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "vault", error = nil })
+  publish(host, "index", { accounts = INDEX_ROWS })
+  publish(host, "codes", { codes = { a1 = "123456", a2 = "12345678" } })
+  t.eq(host.findText(host.panelTree, "123 456") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "1234 5678") ~= nil, true)
+end)
+
+t.test("clicking a row copies the code, confirms and reports to the service", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "vault", error = nil })
+  publish(host, "index", { accounts = INDEX_ROWS })
+  publish(host, "codes", { codes = { a1 = "123456" } })
+  local clicked = nil
+  host.walk(host.panelTree, function(node)
+    if node.kind == "row" and node.props.key == "row-a1" then
+      clicked = node
+    end
+  end)
+  t.eq(clicked ~= nil, true)
+  clicked.props.onClick()
+  t.eq(host.clipboard, "123456")
+  t.eq(#host.osdShown, 1)
+  t.eq(host.osdShown[1].value, "123 456")
+  local command = host.state.command
+  t.eq(command.action, "copied")
+  t.eq(command.id, "a1")
+end)
+
+t.test("search filters rows and requests generation only for matches", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "vault", error = nil })
+  publish(host, "index", { accounts = INDEX_ROWS })
+  publish(host, "codes", { codes = {} })
+  local inputs = host.findAll(host.panelTree, "input")
+  t.eq(#inputs, 1)
+  inputs[1].props.onChange("github")
+  t.eq(host.findText(host.panelTree, "GitLab · work") == nil, true)
+  t.eq(host.findText(host.panelTree, "GitHub · perso") ~= nil, true)
+  local command = host.state.command
+  t.eq(command.action, "generate")
+  t.eq(command.ids, { "a1" })
+end)
+
+t.test("a wrong PIN shows the banner and the error code passes through", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = false, mode = "vault", error = "auth_failed" })
+  t.eq(host.findText(host.panelTree, "panel.wrong_pin") ~= nil, true)
+  publish(host, "lock", { unlocked = false, mode = "vault", error = "derive_failed" })
+  t.eq(host.findText(host.panelTree, "panel.error_generic") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "derive_failed") ~= nil, true)
+end)
+
+t.test("an empty index shows the empty card; filtering everything out shows no match", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "keyring", error = nil })
+  publish(host, "index", { accounts = {} })
+  t.eq(host.findText(host.panelTree, "panel.empty_title") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "panel.empty_body") ~= nil, true)
+
+  publish(host, "index", { accounts = INDEX_ROWS })
+  local inputs = host.findAll(host.panelTree, "input")
+  inputs[1].props.onChange("zzz")
+  t.eq(host.findText(host.panelTree, "panel.no_match") ~= nil, true)
+end)
+
+t.test("the keyring mode skips the PIN screen; settings closes the panel", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "keyring", error = nil })
+  publish(host, "index", { accounts = INDEX_ROWS })
+  t.eq(host.findText(host.panelTree, "panel.pin_placeholder") == nil, true)
+  t.eq(host.findText(host.panelTree, "GitHub · perso") ~= nil, true)
+  local buttons = host.findAll(host.panelTree, "button")
+  local opened = false
+  for _, button in buttons do
+    if button.props.glyph == "settings" then
+      opened = true
+      button.props.onClick()
+    end
+  end
+  t.eq(opened, true)
+  t.eq(host.panelClosed, true)
+  t.eq(host.settingsOpened, true)
+end)
+
+t.test("second ticks re-render so countdowns and progress stay honest", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "vault", error = nil })
+  publish(host, "index", { accounts = INDEX_ROWS })
+  local before = host.renderCount
+  runtime.call("update")
+  runtime.call("update")
+  t.eq(host.renderCount == before + 2, true)
+  host.clock += 29_000
+  runtime.call("update")
+  t.eq(host.findText(host.panelTree, "1s") ~= nil, true)
+end)
+
+t.test("onClose unsubscribes from ticks", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  runtime.call("onClose")
+  t.eq(host.secondTicks, false)
+  local command = host.state.command
+  t.eq(command.action, "panel")
+  t.eq(command.open, false)
+end)
+
+return {}
