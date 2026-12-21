@@ -1,0 +1,94 @@
+id = "monkipot/totp"
+name = "TOTP Authenticator"
+version = "0.1.0"
+plugin_api = 39
+author = "monkipot"
+license = "MIT"
+dependencies = ["oathtool", "secret-tool", "qrencode", "argon2", "openssl"]
+tags = ["bar", "panel", "launcher", "service", "shortcut", "privacy", "utility"]
+icon = "key"
+description = "One-tap TOTP codes from the launcher or panel: encrypted vault, multi-app import, zero network."
+
+[[setting]]
+key = "storage_mode"
+type = "select"
+label_key = "settings.storage_mode.label"
+description_key = "settings.storage_mode.description"
+default = "vault"
+options = [
+  { value = "vault", label_key = "settings.storage_mode.options.vault" },
+  { value = "keyring", label_key = "settings.storage_mode.options.keyring" },
+]
+
+[[setting]]
+key = "reveal_codes"
+type = "bool"
+label_key = "settings.reveal_codes.label"
+description_key = "settings.reveal_codes.description"
+default = false
+
+[[setting]]
+key = "clipboard_clear_seconds"
+type = "int"
+label_key = "settings.clipboard_clear_seconds.label"
+description_key = "settings.clipboard_clear_seconds.description"
+default = 30
+min = 0
+max = 600
+step = 5
+
+[[setting]]
+key = "sort"
+type = "select"
+label_key = "settings.sort.label"
+description_key = "settings.sort.description"
+default = "issuer"
+options = [
+  { value = "issuer", label_key = "settings.sort.options.issuer" },
+  { value = "recent", label_key = "settings.sort.options.recent" },
+  { value = "manual", label_key = "settings.sort.options.manual" },
+]
+
+[[setting]]
+key = "lock_on_idle"
+type = "int"
+label_key = "settings.lock_on_idle.label"
+description_key = "settings.lock_on_idle.description"
+default = 300
+min = 0
+max = 3600
+step = 30
+
+[[panel]]
+id = "panel"
+entry = "panel.luau"
+width = 560
+height = 700
+placement = "floating"
+position = "auto"
+open_near_click = true
+
+[[widget]]
+id = "totp"
+entry = "widget.luau"
+
+  [[widget.setting]]
+  key = "glyph"
+  type = "glyph"
+  label_key = "settings.glyph.label"
+  description_key = "settings.glyph.description"
+  default = "key"
+
+[[launcher_provider]]
+id = "launcher"
+entry = "launcher.luau"
+prefix = "otp"
+glyph = "key"
+
+[[shortcut]]
+id = "authenticator"
+entry = "shortcut.luau"
+
+[[service]]
+id = "service"
+entry = "service.luau"

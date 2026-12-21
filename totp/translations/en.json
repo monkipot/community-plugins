@@ -1,0 +1,37 @@
+{
+  "settings": {
+    "storage_mode": {
+      "label": "Storage",
+      "description": "Where account seeds live: an encrypted vault protected by your PIN, or the system keyring.",
+      "options": {
+        "vault": "Encrypted vault (PIN)",
+        "keyring": "System keyring"
+      }
+    },
+    "reveal_codes": {
+      "label": "Show codes",
+      "description": "Display codes in plain sight in the panel instead of hiding them until you tap a row."
+    },
+    "clipboard_clear_seconds": {
+      "label": "Clear clipboard after",
+      "description": "Seconds before a copied code is erased from the clipboard. 0 keeps it until you copy something else."
+    },
+    "sort": {
+      "label": "Sort accounts",
+      "description": "Order of the account list in the panel.",
+      "options": {
+        "issuer": "By issuer",
+        "recent": "Recently used",
+        "manual": "Manual order"
+      }
+    },
+    "lock_on_idle": {
+      "label": "Lock when idle",
+      "description": "Seconds of inactivity before the vault locks again and asks for the PIN. 0 disables auto-lock."
+    },
+    "glyph": {
+      "label": "Bar glyph",
+      "description": "Glyph shown in the bar."
+    }
+  }
+}
