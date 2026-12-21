@@ -239,6 +239,7 @@ function M.serialize(account: any)
 end
 
 M.normalize = normalizeAccount
+M.decodePercent = percentDecode
 
 function M.normalizeMeta(account: any)
   return normalizeAccount(account, { metaOnly = true })
