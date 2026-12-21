@@ -31,6 +31,12 @@ function M.new()
     secondTicks = nil :: boolean?,
     panelClosed = false,
     settingsOpened = false,
+    barTree = nil :: any,
+    tooltip = nil :: string?,
+    resultsText = nil :: string?,
+    results = nil :: { any },
+    panelsToggled = 0,
+    lastPanel = nil :: string?,
   }
 
   local function copy(value)
@@ -98,6 +104,22 @@ function M.new()
     commandExists = function(name)
       return host.commands[name] ~= false
     end,
+    togglePanel = function(id)
+      host.panelsToggled += 1
+      host.lastPanel = id
+    end,
+    fuzzyScore = function(query, text)
+      local pos = string.find(string.lower(text), string.lower(query), 1, true)
+      if pos then
+        return 1000 - pos
+      end
+      return nil
+    end,
+    string = {
+      trim = function(s)
+        return (string.gsub(s, "^%s*(.-)%s*$", "%1"))
+      end,
+    },
     runAsync = function(argv, cb, timeout)
       table.insert(host.processes, { argv = argv, cb = cb, timeout = timeout })
       return true
@@ -160,7 +182,33 @@ function M.new()
     end,
   }
 
-  host.globals = { noctalia = noctalia, panel = panelApi, ui = ui }
+  local barApi = {
+    render = function(tree)
+      host.barTree = tree
+      host.renderCount += 1
+    end,
+    setTooltip = function(text)
+      host.tooltip = text
+    end,
+    isVertical = function()
+      return false
+    end,
+  }
+
+  local launcherApi = {
+    setResults = function(text, list)
+      host.resultsText = text
+      host.results = list
+    end,
+  }
+
+  host.globals = {
+    noctalia = noctalia,
+    panel = panelApi,
+    ui = ui,
+    barWidget = barApi,
+    launcher = launcherApi,
+  }
 
   function host.command(command)
     command.at = host.clock

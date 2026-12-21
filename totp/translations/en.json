@@ -1,4 +1,15 @@
 {
+  "widget": {
+    "locked": "Locked",
+    "unlocked": "Unlocked"
+  },
+  "launcher": {
+    "locked_title": "Vault locked",
+    "locked_hint": "Open the panel to enter your PIN",
+    "copy_hint": "Press Enter to copy the code",
+    "code_hint": "{code} — Enter to copy",
+    "no_match": "No account matches"
+  },
   "panel": {
     "title": "Authenticator",
     "accounts_count": "{n} accounts",

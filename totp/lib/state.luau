@@ -4,6 +4,8 @@ local M = {}
 
 M.VERSION = 1
 
+M.PANEL_ID = "monkipot/totp:panel"
+
 M.INDEX = "index"
 M.LOCK = "lock"
 M.CODES = "codes"

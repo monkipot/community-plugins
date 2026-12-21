@@ -1,5 +1,7 @@
 --!nonstrict
 
+local state = require("./lib/state.luau")
+
 function onClick()
-  noctalia.togglePanel("monkipot/totp:panel")
+  noctalia.togglePanel(state.PANEL_ID)
 end

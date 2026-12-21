@@ -10,6 +10,9 @@ require("./keyring_spec")
 require("./store_spec")
 require("./service_spec")
 require("./panel_spec")
+require("./widget_spec")
+require("./launcher_spec")
+require("./shortcut_spec")
 
 local failed = t.run()
 if failed > 0 then
