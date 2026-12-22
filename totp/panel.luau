@@ -75,7 +75,7 @@ local function copyCode(row)
   end
   noctalia.copyToClipboard(code, "text/plain")
   state.send("copied", { id = row.id })
-  noctalia.osd.show("clipboard", parts.formatCode(code))
+  noctalia.osd.show("clipboard", if revealCodes then parts.formatCode(code) else "••• •••")
   ctx.copiedId = row.id
   ctx.copiedUntil = noctalia.nowMs() + FEEDBACK_MS
 end

@@ -5,6 +5,7 @@ local state = require("./lib/state.luau")
 local lock = noctalia.state.get(state.LOCK)
 local index = noctalia.state.get(state.INDEX)
 local codes = noctalia.state.get(state.CODES)
+local revealCodes = noctalia.getConfig("reveal_codes") == true
 local rawQuery = ""
 local query = ""
 
@@ -27,7 +28,7 @@ local function accountResult(row)
   return {
     id = `copy:{row.id}`,
     title = name,
-    subtitle = if code ~= nil then tr("launcher.code_hint", { code = code }) else tr("launcher.copy_hint"),
+    subtitle = if code ~= nil and revealCodes then tr("launcher.code_hint", { code = code }) else tr("launcher.copy_hint"),
     glyph = "key",
     score = 1000,
   }
@@ -87,7 +88,7 @@ function onActivate(id)
     local code = codeFor(rowId)
     if code ~= nil then
       noctalia.copyToClipboard(code, "text/plain")
-      noctalia.osd.show("clipboard", code)
+      noctalia.osd.show("clipboard", if revealCodes then code else "••• •••")
       state.send("copied", { id = rowId })
     end
   end

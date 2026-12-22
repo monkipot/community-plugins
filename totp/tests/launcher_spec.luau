@@ -10,8 +10,13 @@ local INDEX_ROWS = {
   { id = "a2", type = "TOTP", issuer = "GitLab", label = "work", algorithm = "SHA256", digits = 8, period = 60, storage = "vault" },
 }
 
-local function startLauncher(initialState)
+local function startLauncher(initialState, config)
   local host = hostLib.new()
+  if config then
+    for key, value in config do
+      host.config[key] = value
+    end
+  end
   if initialState then
     for key, value in initialState do
       host.state[key] = value
@@ -65,22 +70,36 @@ t.test("a query filters accounts fuzzily and only requests the matches", functio
   t.eq(host.resultsText, "  git  ")
 end)
 
-t.test("published codes appear in subtitles; Enter copies and reports", function()
+t.test("published codes stay hidden from subtitles and OSD unless reveal is on", function()
   local host, runtime = startLauncher({
     lock = { version = 1, at = 0, unlocked = true, mode = "vault" },
     index = { version = 1, at = 0, accounts = INDEX_ROWS },
     codes = { version = 1, at = 0, codes = { a1 = "123456" } },
   })
   runtime.call("onQuery", "")
-  t.eq(host.results[1].subtitle, 'launcher.code_hint {"code":"123456"}')
+  t.eq(host.results[1].subtitle, "launcher.copy_hint")
   t.eq(host.results[2].subtitle, "launcher.copy_hint")
 
   runtime.call("onActivate", "copy:a1")
   t.eq(host.clipboard, "123456")
   t.eq(#host.osdShown, 1)
+  t.eq(host.osdShown[1].value, "••• •••")
   local command = host.state.command
   t.eq(command.action, "copied")
   t.eq(command.id, "a1")
+end)
+
+t.test("with reveal on, subtitles and OSD show the code", function()
+  local host, runtime = startLauncher({
+    lock = { version = 1, at = 0, unlocked = true, mode = "vault" },
+    index = { version = 1, at = 0, accounts = INDEX_ROWS },
+    codes = { version = 1, at = 0, codes = { a1 = "123456" } },
+  }, { reveal_codes = true })
+  runtime.call("onQuery", "")
+  t.eq(host.results[1].subtitle, 'launcher.code_hint {"code":"123456"}')
+
+  runtime.call("onActivate", "copy:a1")
+  t.eq(host.osdShown[1].value, "123456")
 end)
 
 t.test("no match shows a fallback result", function()

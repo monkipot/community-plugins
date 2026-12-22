@@ -97,6 +97,15 @@ t.test("the reveal setting shows grouped codes in plain sight", function()
   publish(host, "codes", { codes = { a1 = "123456", a2 = "12345678" } })
   t.eq(host.findText(host.panelTree, "123 456") ~= nil, true)
   t.eq(host.findText(host.panelTree, "1234 5678") ~= nil, true)
+  local clicked = nil
+  host.walk(host.panelTree, function(node)
+    if node.kind == "row" and node.props.key == "row-a1" then
+      clicked = node
+    end
+  end)
+  clicked.props.onClick()
+  t.eq(#host.osdShown, 1)
+  t.eq(host.osdShown[1].value, "123 456")
 end)
 
 t.test("clicking a row copies the code, confirms and reports to the service", function()
@@ -115,7 +124,7 @@ t.test("clicking a row copies the code, confirms and reports to the service", fu
   clicked.props.onClick()
   t.eq(host.clipboard, "123456")
   t.eq(#host.osdShown, 1)
-  t.eq(host.osdShown[1].value, "123 456")
+  t.eq(host.osdShown[1].value, "••• •••")
   local command = host.state.command
   t.eq(command.action, "copied")
   t.eq(command.id, "a1")
