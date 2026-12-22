@@ -1,6 +1,7 @@
 --!nonstrict
 
 local otpauth = require("./otpauth.luau")
+local err = require("./errors.luau")
 
 local M = {}
 
@@ -8,10 +9,6 @@ M.SCHEMA = 1
 M.INDEX_FILE = "accounts.json"
 
 local STORAGE_MODES = { vault = true, keyring = true }
-
-local function err(code: string, message: string)
-  return { code = code, message = message }
-end
 
 function M.empty()
   return { schema = M.SCHEMA, accounts = {} }

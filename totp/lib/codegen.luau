@@ -1,16 +1,13 @@
 --!nonstrict
 
 local otpauth = require("./otpauth.luau")
+local err = require("./errors.luau")
 
 local M = {}
 
 local TIMEOUT_MS = 2000
 
 local cache: { [string]: { [string]: string } } = {}
-
-local function err(code: string, message: string)
-  return { code = code, message = message }
-end
 
 local STAGE_SCRIPT = 'umask 077; for p in "$@"; do : > "$p"; done'
 

@@ -34,10 +34,6 @@ local function tr(key: string, subst)
   return noctalia.tr(key, subst)
 end
 
-local function trim(s: string): string
-  return (string.gsub(s, "^%s*(.-)%s*$", "%1"))
-end
-
 local function codeFor(id: string): string?
   if codes ~= nil and type(codes.codes) == "table" then
     return codes.codes[id]
@@ -47,7 +43,7 @@ end
 
 local function filteredRows(): { any }
   local rows = if index ~= nil and type(index.accounts) == "table" then index.accounts else {}
-  local query = string.lower(trim(ctx.query))
+  local query = string.lower(noctalia.string.trim(ctx.query))
   local out = {}
   for _, row in rows do
     if query == "" then

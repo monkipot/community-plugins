@@ -1,6 +1,7 @@
 --!nonstrict
 
 local M = {}
+local err = require("./errors.luau")
 
 local ALGORITHMS = {
   ["SHA1"] = "SHA1",
@@ -10,10 +11,6 @@ local ALGORITHMS = {
   ["SHA512"] = "SHA512",
   ["SHA-512"] = "SHA512",
 }
-
-local function err(code: string, message: string)
-  return { code = code, message = message }
-end
 
 local function present(v): any
   if v == nil or v == "" then

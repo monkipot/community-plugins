@@ -6,6 +6,7 @@ local aegis = require("./importers/aegis.luau")
 local twofas = require("./importers/2fas.luau")
 local andotp = require("./importers/andotp.luau")
 local bitwarden = require("./importers/bitwarden.luau")
+local err = require("./errors.luau")
 
 local M = {}
 
@@ -15,10 +16,6 @@ local JSON_SOURCES = {
   { name = "andotp", module = andotp },
   { name = "bitwarden", module = bitwarden },
 }
-
-local function err(code: string, message: string)
-  return { code = code, message = message }
-end
 
 local function trim(s: string): string
   return (string.gsub(s, "^%s*(.-)%s*$", "%1"))

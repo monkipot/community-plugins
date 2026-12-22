@@ -1,6 +1,7 @@
 --!nonstrict
 
 local base64 = require("./base64.luau")
+local err = require("./errors.luau")
 
 local M = {}
 
@@ -17,10 +18,6 @@ M.DEFAULT_PARAMS = { t = 2, m = 19456, p = 1 }
 M.HEADER_LEN = HEADER_LEN
 
 local STAGE_SCRIPT = 'umask 077; for p in "$@"; do : > "$p"; done'
-
-local function err(code: string, message: string)
-  return { code = code, message = message }
-end
 
 local function stageFiles(deps: any, files: { string }, callback)
   deps.stageFiles(files, function(ok)

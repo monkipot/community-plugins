@@ -3,15 +3,12 @@
 local base64 = require("./base64.luau")
 local base32 = require("./base32.luau")
 local otpauth = require("./otpauth.luau")
+local err = require("./errors.luau")
 
 local M = {}
 
 local ALGORITHMS = { [1] = "SHA1", [2] = "SHA256", [3] = "SHA512" }
 local TYPES = { [1] = "TOTP", [2] = "HOTP" }
-
-local function err(code: string, message: string)
-  return { code = code, message = message }
-end
 
 local function reader(bytes: string)
   local position = 1

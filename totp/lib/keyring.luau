@@ -6,10 +6,7 @@ local SERVICE = "noctalia-totp"
 local TIMEOUT_MS = 30000
 
 M.SERVICE = SERVICE
-
-local function err(code: string, message: string)
-  return { code = code, message = message }
-end
+local err = require("./errors.luau")
 
 local STAGE_SCRIPT = 'umask 077; for p in "$@"; do : > "$p"; done'
 

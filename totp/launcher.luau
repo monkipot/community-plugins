@@ -1,6 +1,7 @@
 --!nonstrict
 
 local state = require("./lib/state.luau")
+local parts = require("./ui/parts.luau")
 
 local lock = noctalia.state.get(state.LOCK)
 local index = noctalia.state.get(state.INDEX)
@@ -22,12 +23,9 @@ end
 
 local function accountResult(row)
   local code = codeFor(row.id)
-  local issuer = row.issuer or ""
-  local label = row.label or ""
-  local name = if issuer ~= "" and label ~= "" then `{issuer} · {label}` elseif issuer ~= "" then issuer else label
   return {
     id = `copy:{row.id}`,
-    title = name,
+    title = parts.displayName(row),
     subtitle = if code ~= nil and revealCodes then tr("launcher.code_hint", { code = code }) else tr("launcher.copy_hint"),
     glyph = "key",
     score = 1000,
