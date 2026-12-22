@@ -165,13 +165,16 @@ function M.load(deps: any, callback: (any, { code: string, message: string }?) -
     return
   end
   local accounts = {}
+  local dropped = 0
   for _, fields in decoded.accounts do
     local row = M.makeRow(fields, fields.storage)
     if row ~= nil then
       table.insert(accounts, row)
+    else
+      dropped += 1
     end
   end
-  callback({ schema = M.SCHEMA, accounts = accounts }, nil)
+  callback({ schema = M.SCHEMA, accounts = accounts }, nil, dropped)
 end
 
 function M.save(deps: any, index: any, callback: ({ code: string, message: string }?) -> ())

@@ -674,13 +674,16 @@ end
 
 sweepTempFiles()
 
-store.load(storeDeps, function(loaded, e)
+store.load(storeDeps, function(loaded, e, dropped)
   if e ~= nil then
     noctalia.log(`totp: index load failed: {e.message}`)
   else
     index = loaded
   end
   rebuildRowsById()
+  if type(dropped) == "number" and dropped > 0 then
+    noctalia.log(`totp: dropped {dropped} invalid index row(s) from accounts.json`)
+  end
   if storageMode == "keyring" then
     unlocked = true
   end

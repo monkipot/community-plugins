@@ -229,18 +229,39 @@ t.test("load returns an empty index when the file is missing", function()
   t.eq(result.index, { schema = 1, accounts = {} })
 end)
 
-t.test("load decodes rows through makeRow and drops invalid ones", function()
+t.test("load decodes rows through makeRow, drops invalid ones and counts them", function()
   local deps = fakeDeps()
   deps.files["/data/accounts.json"] = FIXTURE_TEXT
   local result
-  store.load(deps, function(index, e)
-    result = { index = index, err = e }
+  store.load(deps, function(index, e, dropped)
+    result = { index = index, err = e, dropped = dropped }
   end)
   t.eq(result.err, nil)
   t.eq(result.index.schema, 1)
   t.eq(#result.index.accounts, 1)
   t.eq(result.index.accounts[1].algorithm, "SHA1")
   t.eq(result.index.accounts[1].secret, nil)
+  t.eq(result.dropped, 0)
+end)
+
+t.test("load counts rows it drops", function()
+  local deps = fakeDeps()
+  deps.jsonDecode = function()
+    return {
+      schema = 1,
+      accounts = {
+        { id = "ok", type = "totp", issuer = "A", label = "x", algorithm = "sha1", digits = 6, period = 30, storage = "vault" },
+        { id = "bad", type = "totp", label = "y", digits = 7, storage = "vault" },
+      },
+    }, nil
+  end
+  deps.files["/data/accounts.json"] = FIXTURE_TEXT
+  local result
+  store.load(deps, function(index, e, dropped)
+    result = { index = index, dropped = dropped }
+  end)
+  t.eq(result.dropped, 1)
+  t.eq(#result.index.accounts, 1)
 end)
 
 t.test("load rejects corrupt JSON, bad structure and future schemas", function()
