@@ -266,6 +266,41 @@ t.test("a vault file lost by a crashed save is recovered from the backup", funct
   t.eq(host.state.lock.unlocked, true)
 end)
 
+t.test("temp files from a crashed session are swept on start", function()
+  local host = startService({ storage_mode = "keyring" }, {
+    ["/data/accounts.json"] = ACCOUNTS_JSON,
+    ["/data/import-42.tmp"] = "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub",
+    ["/data/totp-seed-1.tmp"] = SEED,
+    ["/data/vault-pin.tmp"] = "1234",
+    ["/data/export-abc.tmp"] = "otpauth://totp/x",
+    ["/data/accounts-new.tmp"] = "{}",
+  })
+  t.eq(host.files["/data/import-42.tmp"], nil)
+  t.eq(host.files["/data/totp-seed-1.tmp"], nil)
+  t.eq(host.files["/data/vault-pin.tmp"], nil)
+  t.eq(host.files["/data/export-abc.tmp"], nil)
+  t.eq(host.files["/data/accounts-new.tmp"], nil)
+  t.eq(host.files["/data/accounts.json"], ACCOUNTS_JSON)
+end)
+
+t.test("closing the panel purges the displayed export", function()
+  local host = startService({ storage_mode = "keyring" }, {
+    ["/data/accounts.json"] = '{"schema":1,"accounts":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","type":"totp","issuer":"GitHub","label":"alice","algorithm":"sha1","digits":6,"period":30,"storage":"keyring"}]}',
+  })
+
+  host.command({ action = "export", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
+  t.eq(host.finish("secret-tool lookup", { exitCode = 0, stdout = "JBSWY3DPEHPK3PXP\n" }), true)
+  host.drain("umask", { exitCode = 0 })
+  t.eq(host.finish("qrencode", { exitCode = 0 }, function(process)
+    host.files[process.argv[6]] = "PNG"
+  end), true)
+  t.eq(host.files["/data/export-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png"], "PNG")
+
+  host.command({ action = "panel", open = false })
+  t.eq(host.state.export.cleared, true)
+  t.eq(host.files["/data/export-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png"], nil)
+end)
+
 t.test("a failed index load blocks index writes for the session", function()
   local host = startService({ storage_mode = "keyring" }, { ["/data/accounts.json"] = "{broken" })
   local sawLoadFailure = false

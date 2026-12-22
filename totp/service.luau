@@ -529,6 +529,8 @@ local function onCommand(command)
       publishIndex()
       publishLock(nil)
       publishCodes()
+    else
+      exportSession.close()
     end
   elseif action == "generate" then
     visible = {}
@@ -550,7 +552,7 @@ end
 
 
 
-local TEMP_PREFIXES = { "totp-seed-", "keyring-seed-", "vault-", "export-", "accounts-new" }
+local TEMP_PREFIXES = { "totp-seed-", "keyring-seed-", "vault-", "export-", "accounts-new", "import-" }
 
 local function sweepTempFiles()
   local dir = noctalia.pluginDataDir()
