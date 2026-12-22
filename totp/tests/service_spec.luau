@@ -368,4 +368,22 @@ t.test("onIpc never lets a payload override the action", function()
   t.eq(host.state.lock.unlocked, false)
 end)
 
+t.test("a double import_confirm applies the batch only once", function()
+  local host = startService({ storage_mode = "keyring" })
+  host.files["/data/import-1.tmp"] = "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
+  host.command({ action = "import", file = "/data/import-1.tmp" })
+  host.drain("chmod", { exitCode = 0 })
+  local preview = host.state.import_preview
+
+  host.command({ action = "import_confirm", batch = preview.batch })
+  host.command({ action = "import_confirm", batch = preview.batch })
+  host.drain("rand", { exitCode = 0, stdout = string.rep("ef", 16) })
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("secret-tool store", { exitCode = 0 }), true)
+  host.drain("chmod", { exitCode = 0 })
+
+  t.eq(#host.state.index.accounts, 1)
+  t.eq(host.state.import_preview.done, true)
+end)
+
 return {}

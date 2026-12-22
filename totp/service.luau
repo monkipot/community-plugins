@@ -30,6 +30,7 @@ local visible = {}
 local lastSteps = {}
 local clipboardJob = nil
 local importState = nil
+local importRunning = false
 local exportFile = nil
 local exportUri = nil
 local cleanupExport = nil
@@ -374,6 +375,7 @@ end
 
 local function finalizeImport(batch: number, newIds: { string })
   importState = nil
+  importRunning = false
   rebuildRowsById()
   for _, id in newIds do
     visible[id] = true
@@ -557,7 +559,8 @@ local function onCommand(command)
   elseif action == "export_close" then
     exportClose()
   elseif action == "import_confirm" then
-    if importState ~= nil and command.batch == importState.batch then
+    if importState ~= nil and not importRunning and command.batch == importState.batch then
+      importRunning = true
       importNext(importState.items, importState.batch, {})
     end
   elseif action == "import_cancel" then
