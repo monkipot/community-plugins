@@ -29,10 +29,6 @@ noctalia.state.watch(state.INDEX, function(value)
   render()
 end)
 
-function update()
-  render()
-end
-
 function onClick()
   noctalia.togglePanel(state.PANEL_ID)
 end

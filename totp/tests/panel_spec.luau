@@ -313,4 +313,16 @@ t.test("the export screen shows the QR once ready and copy reports to the servic
   t.eq(host.findText(host.panelTree, "GitHub · perso") ~= nil, true)
 end)
 
+t.test("a newer service snapshot shows a reload banner instead of stale data", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  host.globals.noctalia.state.set("index", { version = 2, at = host.clock, accounts = INDEX_ROWS })
+  t.eq(host.findText(host.panelTree, "panel.reload_needed") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "GitHub · perso") == nil, true)
+
+  publish(host, "index", { accounts = INDEX_ROWS })
+  t.eq(host.findText(host.panelTree, "panel.reload_needed") == nil, true)
+  t.eq(host.findText(host.panelTree, "GitHub · perso") ~= nil, true)
+end)
+
 return {}

@@ -36,6 +36,7 @@
     "import_accounts": "{n} account(s) ready to import",
     "import_duplicates": "{n} already present (skipped)",
     "import_rejected": "{n} not importable",
+    "reload_needed": "The plugin was updated. Close and reopen this panel.",
     "export_title": "Export account",
     "export_warning": "This QR code and URI contain your secret. Anyone who sees them can generate your codes.",
     "export_copy": "Copy the otpauth:// URI",

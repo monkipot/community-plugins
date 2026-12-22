@@ -39,15 +39,13 @@ t.test("the widget renders its glyph and a tooltip with count, mode and lock sta
 end)
 
 t.test("an unlocked vault colors the glyph and flips the tooltip", function()
-  local host, runtime = startWidget({
+  local host = startWidget({
     lock = { version = 1, at = 0, unlocked = true, mode = "vault" },
     index = { version = 1, at = 0, accounts = INDEX_ROWS },
   })
   local glyphs = host.findAll(host.barTree, "glyph")
   t.eq(glyphs[1].props.color, "primary")
   t.eq(host.tooltip, "2 · settings.storage_mode.options.vault · widget.unlocked")
-  runtime.call("update")
-  t.eq(host.renderCount >= 2, true)
 end)
 
 t.test("a published lock state re-renders the widget", function()

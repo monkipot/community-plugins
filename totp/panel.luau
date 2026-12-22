@@ -418,13 +418,24 @@ local function exportScreen()
   return parts.card(children, { key = "export", gap = 10, align = "center" })
 end
 
+local function versionMismatch(): boolean
+  for _, snapshot in { lock, index, codes } do
+    if snapshot ~= nil and snapshot.version ~= nil and snapshot.version > state.VERSION then
+      return true
+    end
+  end
+  return false
+end
+
 function render()
   if not isOpen then
     return
   end
   local body = {}
   local lockedScreen = lock ~= nil and lock.mode == "vault" and lock.unlocked ~= true
-  if lockedScreen then
+  if versionMismatch() then
+    table.insert(body, parts.banner("error", "alert-circle", tr("panel.reload_needed"), nil, "version"))
+  elseif lockedScreen then
     table.insert(body, pinScreen())
   elseif ctx.screen == "import" then
     table.insert(body, importScreen())
