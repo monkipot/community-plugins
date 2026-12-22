@@ -272,7 +272,7 @@ t.test("import rejects files outside the data dir and previews duplicates", func
 end)
 
 t.test("export renders a QR from a staged file without the seed in argv or state", function()
-  local host = startService({ storage_mode = "keyring" }, {
+  local host, runtime = startService({ storage_mode = "keyring" }, {
     ["/data/accounts.json"] = '{"schema":1,"accounts":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","type":"totp","issuer":"GitHub","label":"alice","algorithm":"sha1","digits":6,"period":30,"storage":"keyring"}]}',
   })
 
@@ -297,9 +297,10 @@ t.test("export renders a QR from a staged file without the seed in argv or state
   host.command({ action = "export_copy", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
   t.eq(string.sub(host.clipboard or "", 1, 8), "otpauth:")
   t.eq(string.find(host.clipboard or "", "JBSWY3DPEHPK3PXP", 1, true) ~= nil, true)
-  local command = host.state.command
-  t.eq(command.action, "copied")
-  t.eq(command.id, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+
+  host.clock += 30_000
+  runtime.call("update")
+  t.eq(host.clipboard, "")
 
   host.command({ action = "export_close" })
   t.eq(host.state.export.cleared, true)
@@ -330,6 +331,33 @@ t.test("a second export removes the previous PNG and lock clears everything", fu
   host.idleWatches[1].callback(true)
   t.eq(host.state.export.cleared, true)
   t.eq(host.files["/data/export-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png"], nil)
+end)
+
+t.test("lock wipes a pending clipboard job unless the clipboard changed", function()
+  local host = startService({ storage_mode = "keyring" }, {
+    ["/data/accounts.json"] = '{"schema":1,"accounts":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","type":"totp","issuer":"GitHub","label":"alice","algorithm":"sha1","digits":6,"period":30,"storage":"keyring"}]}',
+  })
+  local function generateCode()
+    host.command({ action = "generate", ids = { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } })
+    host.drain("chmod", { exitCode = 0 })
+    if host.finish("secret-tool lookup", { exitCode = 0, stdout = "JBSWY3DPEHPK3PXP\n" }) then
+      host.drain("chmod", { exitCode = 0 })
+    end
+    t.eq(host.finish("oathtool", { exitCode = 0, stdout = "123456\n" }), true)
+  end
+
+  generateCode()
+  host.clipboard = "123456"
+  host.command({ action = "copied", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
+  host.command({ action = "lock" })
+  t.eq(host.clipboard, "")
+
+  generateCode()
+  host.clipboard = "123456"
+  host.command({ action = "copied", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
+  host.clipboard = "something else"
+  host.command({ action = "lock" })
+  t.eq(host.clipboard, "something else")
 end)
 
 return {}

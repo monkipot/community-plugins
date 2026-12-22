@@ -71,7 +71,12 @@ local function lock()
   keyringCache = {}
   visible = {}
   lastSteps = {}
-  clipboardJob = nil
+  if clipboardJob ~= nil then
+    if noctalia.clipboardText() == clipboardJob.code then
+      noctalia.copyToClipboard("", "text/plain")
+    end
+    clipboardJob = nil
+  end
   importState = nil
   codegen.invalidate()
   publishLock(nil)
@@ -258,6 +263,12 @@ local function moveAccount(id: string?, delta: any)
   publishIndex()
 end
 
+local function scheduleClipboardWipe(value: string)
+  if (clipboardClearSeconds or 0) > 0 then
+    clipboardJob = { code = value, at = noctalia.nowMs() + clipboardClearSeconds * 1000 }
+  end
+end
+
 local function touchAndSchedule(id: string?)
   if id == nil or not unlocked then
     return
@@ -272,9 +283,7 @@ local function touchAndSchedule(id: string?)
   end
   row.lastUsedAt = noctalia.nowMs()
   store.save(storeDeps, index, function() end)
-  if (clipboardClearSeconds or 0) > 0 then
-    clipboardJob = { code = code, at = noctalia.nowMs() + clipboardClearSeconds * 1000 }
-  end
+  scheduleClipboardWipe(code)
 end
 
 local function fieldsOf(rows: { any })
@@ -452,13 +461,13 @@ local function buildExportUri(row, seed)
   })
 end
 
-local function exportCopy(id: string?)
-  if id == nil or exportUri == nil then
+local function exportCopy()
+  if exportUri == nil then
     return
   end
   noctalia.copyToClipboard(exportUri, "text/plain")
   noctalia.osd.show("clipboard", "otpauth://…")
-  state.send("copied", { id = id })
+  scheduleClipboardWipe(exportUri)
 end
 
 local function exportClose()
@@ -544,7 +553,7 @@ local function onCommand(command)
   elseif action == "export" then
     startExport(command.id)
   elseif action == "export_copy" then
-    exportCopy(command.id)
+    exportCopy()
   elseif action == "export_close" then
     exportClose()
   elseif action == "import_confirm" then
