@@ -399,4 +399,30 @@ t.test("a double import_confirm applies the batch only once", function()
   t.eq(host.state.import_preview.done, true)
 end)
 
+t.test("a multi-account import draws all ids in a single openssl call", function()
+  local host = startService({ storage_mode = "keyring" })
+  host.files["/data/import-3.tmp"] = table.concat({
+    "otpauth://totp/One:one?secret=JBSWY3DPEHPK3PXP&issuer=One",
+    "otpauth://totp/Two:two?secret=GEZDGNBVGY3TQOJQ&issuer=Two",
+  }, "\n")
+  host.command({ action = "import", file = "/data/import-3.tmp" })
+  host.drain("chmod", { exitCode = 0 })
+  local preview = host.state.import_preview
+  t.eq(#preview.accounts, 2)
+
+  host.command({ action = "import_confirm", batch = preview.batch })
+  local randCalls = 0
+  while host.finish("rand", { exitCode = 0, stdout = string.rep("ab", 16) .. string.rep("cd", 16) }) do
+    randCalls += 1
+  end
+  t.eq(randCalls, 1)
+  host.drain("umask", { exitCode = 0 })
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("secret-tool store", { exitCode = 0 }), true)
+  t.eq(host.finish("secret-tool store", { exitCode = 0 }), true)
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(#host.state.index.accounts, 2)
+  t.eq(host.state.import_preview.done, true)
+end)
+
 return {}

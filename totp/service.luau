@@ -393,53 +393,45 @@ local function finalizeImport(batch: number, newIds: { string })
   state.publish(state.IMPORT, { batch = batch, done = true })
 end
 
-local function importNext(queue: { any }, batch: number, newIds: { string })
-  if #queue == 0 then
-    finalizeImport(batch, newIds)
-    return
-  end
-  local item = table.remove(queue, 1)
-  noctalia.runAsync({ "openssl", "rand", "-hex", "16" }, function(result)
-    local id = string.match(result.stdout or "", "(%x+)%s*$")
-    if id == nil or #id ~= ID_HEX_LEN then
-      noctalia.log("totp: import id generation failed")
+local function applyImport(items: { any }, ids: { string }, batch: number)
+  local newIds = {}
+  for pos, item in items do
+    local id = ids[pos]
+    local storage = if storageMode == "keyring" then "keyring" else "vault"
+    local row, rowErr = store.makeRow({
+      id = id,
+      type = item.fields.type,
+      issuer = item.fields.issuer,
+      label = item.fields.label,
+      algorithm = item.fields.algorithm,
+      digits = item.fields.digits,
+      period = item.fields.period,
+      counter = item.fields.counter,
+      createdAt = noctalia.nowMs(),
+    }, storage)
+    if row == nil then
+      noctalia.log(`totp: import rejected a row: {rowErr.message}`)
     else
-      local storage = if storageMode == "keyring" then "keyring" else "vault"
-      local row, rowErr = store.makeRow({
-        id = id,
-        type = item.fields.type,
-        issuer = item.fields.issuer,
-        label = item.fields.label,
-        algorithm = item.fields.algorithm,
-        digits = item.fields.digits,
-        period = item.fields.period,
-        counter = item.fields.counter,
-        createdAt = noctalia.nowMs(),
-      }, storage)
-      if row == nil then
-        noctalia.log(`totp: import rejected a row: {rowErr.message}`)
+      local next, addErr = store.add(index, row)
+      if addErr ~= nil then
+        noctalia.log(`totp: import skipped a duplicate: {addErr.message}`)
       else
-        local next, addErr = store.add(index, row)
-        if addErr ~= nil then
-          noctalia.log(`totp: import skipped a duplicate: {addErr.message}`)
+        index = next
+        table.insert(newIds, id)
+        if storage == "keyring" then
+          keyringCache[id] = item.seed
+          keyring.store(keyringDeps, id, item.seed, `authenticator {row.issuer or ""} {row.label or ""}`, function(e)
+            if e ~= nil then
+              noctalia.log(`totp: keyring store failed: {e.message}`)
+            end
+          end)
         else
-          index = next
-          table.insert(newIds, id)
-          if storage == "keyring" then
-            keyringCache[id] = item.seed
-            keyring.store(keyringDeps, id, item.seed, `authenticator {row.issuer or ""} {row.label or ""}`, function(e)
-              if e ~= nil then
-                noctalia.log(`totp: keyring store failed: {e.message}`)
-              end
-            end)
-          else
-            seeds[id] = item.seed
-          end
+          seeds[id] = item.seed
         end
       end
     end
-    importNext(queue, batch, newIds)
-  end, 2000)
+  end
+  finalizeImport(batch, newIds)
 end
 
 cleanupExport = function()
@@ -575,7 +567,24 @@ local function onCommand(command)
   elseif action == "import_confirm" then
     if importState ~= nil and not importRunning and command.batch == importState.batch then
       importRunning = true
-      importNext(importState.items, importState.batch, {})
+      local count = #importState.items
+      if count == 0 then
+        finalizeImport(importState.batch, {})
+        return
+      end
+      noctalia.runAsync({ "openssl", "rand", "-hex", tostring(16 * count) }, function(result)
+        local hex = string.match(result.stdout or "", "(%x+)%s*$")
+        if hex == nil or #hex ~= 32 * count then
+          importRunning = false
+          noctalia.log("totp: import id generation failed")
+          return
+        end
+        local ids = {}
+        for i = 0, count - 1 do
+          table.insert(ids, string.sub(hex, i * 32 + 1, i * 32 + 32))
+        end
+        applyImport(importState.items, ids, importState.batch)
+      end, 2000)
     end
   elseif action == "import_cancel" then
     importState = nil
