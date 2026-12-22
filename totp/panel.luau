@@ -3,9 +3,11 @@
 local state = require("./lib/state.luau")
 local codegen = require("./lib/codegen.luau")
 local parts = require("./ui/parts.luau")
+local accountRowMod = require("./ui/account_row.luau")
+local importScreenMod = require("./ui/import_screen.luau")
+local exportScreenMod = require("./ui/export_screen.luau")
 
 local FEEDBACK_MS = 2000
-local URGENT_MS = 5000
 
 local ctx = {
   query = "",
@@ -84,73 +86,6 @@ local function submitPin()
   if ctx.draft ~= "" then
     state.send("unlock", { pin = ctx.draft })
   end
-end
-
-local function displayName(row): string
-  local issuer = row.issuer or ""
-  local label = row.label or ""
-  if issuer ~= "" and label ~= "" then
-    return `{issuer} · {label}`
-  elseif issuer ~= "" then
-    return issuer
-  end
-  return if label ~= "" then label else "?"
-end
-
-local function accountRow(row)
-  local now = noctalia.nowMs()
-  local code = codeFor(row.id)
-  local display = if code ~= nil and revealCodes then parts.formatCode(code) else "••• •••"
-  local periodMs = (row.period or 30) * 1000
-  local remaining = codegen.remainingMs(now, periodMs)
-  local fraction = math.clamp(remaining / periodMs, 0, 1)
-  local urgent = remaining <= URGENT_MS
-  local highlight = ctx.copiedId == row.id and now < ctx.copiedUntil
-  return ui.row({
-    key = `row-{row.id}`,
-    gap = 10,
-    align = "center",
-    padding = 10,
-    radius = 10,
-    fill = if highlight then "primary/0.15" else "surface_container/0.45",
-    onClick = function()
-      copyCode(row)
-      render()
-    end,
-    tooltip = tr("panel.copy_hint"),
-  }, parts.nodes(
-    ui.column({ gap = 2, flexGrow = 1 }, parts.nodes(
-      ui.label({ text = displayName(row), fontSize = 12, fontWeight = "semibold", color = "on_surface", maxLines = 1 }),
-      ui.label({ text = display, fontSize = 18, fontWeight = "semibold", color = if urgent then "error" else "primary" })
-    )),
-    ui.column({ gap = 4, align = "end" }, parts.nodes(
-      ui.row({ gap = 4, align = "center" }, parts.nodes(
-        ui.button({
-          key = `export-{row.id}`,
-          glyph = "qr-code",
-          variant = "ghost",
-          controlSize = "sm",
-          tooltip = tr("panel.export_title"),
-          onClick = function()
-            ctx.exportId = row.id
-            ctx.exportSnapshot = nil
-            ctx.screen = "export"
-            state.send("export", { id = row.id })
-            render()
-          end,
-        }),
-        ui.label({ text = `{math.ceil(remaining / 1000)}s`, fontSize = 11, color = if urgent then "error" else "on_surface_variant" })
-      )),
-      ui.progress({
-        width = 56,
-        height = 4,
-        progress = fraction,
-        fill = if urgent then "error" else "primary",
-        track = parts.TRACK,
-        radius = 3,
-      })
-    ))
-  ))
 end
 
 local function headerRow(count: number)
@@ -294,130 +229,6 @@ local function closeImport()
   render()
 end
 
-local function importScreen()
-  local preview = ctx.importPreview
-  local children = {}
-  table.insert(children, ui.row({ gap = 8, align = "center" }, parts.nodes(
-    ui.button({
-      glyph = "arrow-left",
-      variant = "ghost",
-      tooltip = tr("panel.back"),
-      onClick = function()
-        closeImport()
-      end,
-    }),
-    parts.title(tr("panel.import_title"), { flexGrow = 1 })
-  )))
-  if preview ~= nil and preview.error ~= nil then
-    table.insert(children, parts.banner("error", "alert-circle", tr("panel.import_error"), preview.error, "import-error"))
-  end
-  table.insert(children, ui.input({
-    key = `import-draft-{ctx.importSeed}`,
-    multiline = true,
-    height = 110,
-    placeholder = tr("panel.import_placeholder"),
-    onChange = function(value)
-      ctx.importDraft = value
-      render()
-    end,
-  }))
-  local active = preview ~= nil and preview.batch ~= nil and preview.done ~= true and preview.cancelled ~= true
-  if active then
-    local count = #(preview.accounts or {})
-    table.insert(children, parts.caption(tr("panel.import_source", { source = preview.source or "" })))
-    table.insert(children, parts.caption(tr("panel.import_accounts", { n = count }), "on_surface"))
-    table.insert(children, parts.caption(tr("panel.import_duplicates", { n = #(preview.duplicates or {}) })))
-    table.insert(children, parts.caption(tr("panel.import_rejected", { n = #(preview.rejected or {}) })))
-    for _, account in preview.accounts or {} do
-      table.insert(children, parts.caption(displayName(account), "on_surface"))
-    end
-    for _, duplicate in preview.duplicates or {} do
-      table.insert(children, parts.caption(displayName(duplicate), "on_surface_variant"))
-    end
-    table.insert(children, ui.row({ gap = 8 }, parts.nodes(
-      ui.button({
-        key = "import-confirm",
-        text = tr("panel.import_confirm", { n = count }),
-        variant = "primary",
-        enabled = count > 0,
-        onClick = function()
-          state.send("import_confirm", { batch = preview.batch })
-        end,
-      }),
-      ui.button({
-        text = tr("panel.cancel"),
-        variant = "secondary",
-        onClick = function()
-          closeImport()
-        end,
-      })
-    )))
-  else
-    table.insert(children, ui.button({
-      key = "import-analyze",
-      text = tr("panel.import_analyze"),
-      variant = "primary",
-      enabled = (ctx.importDraft or "") ~= "",
-      onClick = function()
-        analyzeImport()
-      end,
-    }))
-  end
-  return parts.card(children, { key = "import", gap = 10, flexGrow = 1 })
-end
-
-local function exportScreen()
-  local snapshot = ctx.exportSnapshot
-  local ready = snapshot ~= nil and snapshot.id == ctx.exportId and snapshot.file ~= nil
-  local row = nil
-  for _, account in if index ~= nil and type(index.accounts) == "table" then index.accounts else {} do
-    if account.id == ctx.exportId then
-      row = account
-    end
-  end
-  local children = {}
-  table.insert(children, ui.row({ gap = 8, align = "center" }, parts.nodes(
-    ui.button({
-      key = "export-back",
-      glyph = "arrow-left",
-      variant = "ghost",
-      tooltip = tr("panel.back"),
-      onClick = function()
-        state.send("export_close")
-        ctx.screen = nil
-        ctx.exportId = nil
-        ctx.exportSnapshot = nil
-        render()
-      end,
-    }),
-    parts.title(tr("panel.export_title"), { flexGrow = 1 })
-  )))
-  if row ~= nil then
-    table.insert(children, parts.caption(displayName(row), "on_surface"))
-  end
-  table.insert(children, parts.banner("error", "alert-circle", tr("panel.export_warning"), nil, "export-warning"))
-  if ready then
-    table.insert(children, ui.image({
-      key = "export-qr",
-      path = snapshot.file,
-      width = 220,
-      height = 220,
-      fit = "contain",
-    }))
-    table.insert(children, ui.button({
-      key = "export-copy",
-      text = tr("panel.export_copy"),
-      variant = "primary",
-      onClick = function()
-        state.send("export_copy", { id = ctx.exportId })
-      end,
-    }))
-  else
-    table.insert(children, parts.caption(tr("panel.export_waiting")))
-  end
-  return parts.card(children, { key = "export", gap = 10, align = "center" })
-end
-
 local function versionMismatch(): boolean
   for _, snapshot in { lock, index, codes } do
     if snapshot ~= nil and snapshot.version ~= nil and snapshot.version > state.VERSION then
@@ -438,9 +249,42 @@ function render()
   elseif lockedScreen then
     table.insert(body, pinScreen())
   elseif ctx.screen == "import" then
-    table.insert(body, importScreen())
+    table.insert(body, importScreenMod.render(ctx, {
+      tr = tr,
+      onBack = closeImport,
+      onDraft = function(value)
+        ctx.importDraft = value
+        render()
+      end,
+      onAnalyze = analyzeImport,
+      onConfirm = function()
+        if ctx.importPreview ~= nil then
+          state.send("import_confirm", { batch = ctx.importPreview.batch })
+        end
+      end,
+      onCancel = closeImport,
+    }))
   elseif ctx.screen == "export" then
-    table.insert(body, exportScreen())
+    local row = nil
+    for _, account in if index ~= nil and type(index.accounts) == "table" then index.accounts else {} do
+      if account.id == ctx.exportId then
+        row = account
+      end
+    end
+    table.insert(body, exportScreenMod.render(ctx, {
+      tr = tr,
+      row = row,
+      onBack = function()
+        state.send("export_close")
+        ctx.screen = nil
+        ctx.exportId = nil
+        ctx.exportSnapshot = nil
+        render()
+      end,
+      onCopy = function()
+        state.send("export_copy", { id = ctx.exportId })
+      end,
+    }))
   elseif index == nil then
     table.insert(body, parts.card({ parts.caption(tr("panel.starting")) }, { key = "starting" }))
   else
@@ -451,8 +295,24 @@ function render()
     if #rows == 0 then
       table.insert(content, emptyCard(#index.accounts))
     else
+      local now = noctalia.nowMs()
       for _, row in rows do
-        table.insert(content, accountRow(row))
+        table.insert(content, accountRowMod.render(row, {
+          now = now,
+          code = codeFor(row.id),
+          revealCodes = revealCodes,
+          highlight = ctx.copiedId == row.id and now < ctx.copiedUntil,
+          tr = tr,
+          onCopy = copyCode,
+          onRender = render,
+          onExport = function(account)
+            ctx.exportId = account.id
+            ctx.exportSnapshot = nil
+            ctx.screen = "export"
+            state.send("export", { id = account.id })
+            render()
+          end,
+        }))
       end
     end
     table.insert(body, ui.scroll({ flexGrow = 1, gap = 8 }, content))

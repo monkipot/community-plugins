@@ -471,7 +471,7 @@ local function onCommand(command)
   elseif action == "export_close" then
     exportSession.close()
   elseif action == "import_confirm" then
-SQ    importSession.confirm(command.batch)
+    importSession.confirm(command.batch)
   elseif action == "import_cancel" then
     importSession.cancel(command.batch)
   elseif action == "panel" then

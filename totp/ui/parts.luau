@@ -55,6 +55,17 @@ function M.banner(tone: string, glyph: string, titleText: string, body: string?,
   ))
 end
 
+function M.displayName(row): string
+  local issuer = row.issuer or ""
+  local label = row.label or ""
+  if issuer ~= "" and label ~= "" then
+    return `{issuer} · {label}`
+  elseif issuer ~= "" then
+    return issuer
+  end
+  return if label ~= "" then label else "?"
+end
+
 function M.formatCode(code: string): string
   if #code == 6 then
     return string.sub(code, 1, 3) .. " " .. string.sub(code, 4)
