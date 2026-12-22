@@ -158,6 +158,46 @@ t.test("a wrong PIN shows the banner and the error code passes through", functio
   t.eq(host.findText(host.panelTree, "derive_failed") ~= nil, true)
 end)
 
+t.test("a missing vault shows the creation screen and reports unlock on create", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = false, mode = "vault", vaultMissing = true, error = nil })
+  local inputs = host.findAll(host.panelTree, "input")
+  t.eq(#inputs, 1)
+  t.eq(inputs[1].props.placeholder, "panel.create_pin_placeholder")
+  local function createButton()
+    for _, button in host.findAll(host.panelTree, "button") do
+      if button.props.text == "panel.create" then
+        return button
+      end
+    end
+    return nil
+  end
+  local button = createButton()
+  t.eq(button ~= nil, true)
+  t.eq(button.props.enabled, false)
+  t.eq(host.findText(host.panelTree, "panel.create_hint") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "panel.error_generic") == nil, true)
+
+  inputs[1].props.onChange("9876")
+  button = createButton()
+  t.eq(button.props.enabled, true)
+  button.props.onClick()
+  local command = host.state.command
+  t.eq(command.action, "unlock")
+  t.eq(command.pin, "9876")
+end)
+
+t.test("a failed creation keeps the creation screen and shows the error banner", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = false, mode = "vault", vaultMissing = true, error = "derive_failed" })
+  t.eq(host.findText(host.panelTree, "panel.error_generic") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "derive_failed") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "panel.create") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "panel.unlock") == nil, true)
+end)
+
 t.test("an empty index shows the empty card; filtering everything out shows no match", function()
   local host, runtime = startPanel()
   runtime.call("onOpen")

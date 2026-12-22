@@ -318,7 +318,20 @@ local function seal(deps, p, saltHex: string, ivHex: string, keys: any, payloadT
   end)
 end
 
-function M.save(deps: any, pin: string?, payloadText: string, callback: ({ code: string, message: string }?) -> ())
+function M.exists(deps: any): boolean
+  local dir = deps.dataDir()
+  if dir == nil or dir == "" then
+    return false
+  end
+  return deps.readFile(paths(dir).vault) ~= nil
+end
+
+function M.save(
+  deps: any,
+  pin: string?,
+  payloadText: string,
+  callback: ({ code: string, message: string }?, any?) -> ()
+)
   local preErr, dir = checkPrereqs(deps, pin)
   if preErr then
     callback(preErr)
@@ -350,7 +363,9 @@ function M.save(deps: any, pin: string?, payloadText: string, callback: ({ code:
           callback(deriveErr)
           return
         end
-        seal(deps, p, saltHex, ivHex, keys, payloadText, true, callback)
+        seal(deps, p, saltHex, ivHex, keys, payloadText, true, function(sealErr)
+          callback(sealErr, if sealErr == nil then keys else nil)
+        end)
       end)
     end)
   end)

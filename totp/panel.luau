@@ -155,11 +155,12 @@ local function footerRow(count: number)
 end
 
 local function pinScreen()
+  local creating = lock ~= nil and lock.vaultMissing == true
   local children = {}
-  if lock ~= nil and lock.error ~= nil then
+  if lock ~= nil and lock.error ~= nil and lock.error ~= "vault_missing" then
     if lock.error == "auth_failed" then
       table.insert(children, parts.banner("error", "alert-circle", tr("panel.wrong_pin"), nil, "pin-error"))
-    elseif lock.error ~= "vault_missing" then
+    else
       table.insert(children, parts.banner("error", "alert-circle", tr("panel.error_generic"), lock.error, "pin-error"))
     end
   end
@@ -167,7 +168,7 @@ local function pinScreen()
     key = `pin-{ctx.pinSeed}`,
     password = true,
     focus = true,
-    placeholder = tr("panel.pin_placeholder"),
+    placeholder = tr(if creating then "panel.create_pin_placeholder" else "panel.pin_placeholder"),
     onChange = function(value)
       ctx.draft = value
       render()
@@ -178,13 +179,16 @@ local function pinScreen()
     end,
   }))
   table.insert(children, ui.button({
-    text = tr("panel.unlock"),
+    text = tr(if creating then "panel.create" else "panel.unlock"),
     variant = "primary",
     enabled = ctx.draft ~= "",
     onClick = function()
       submitPin()
     end,
   }))
+  if creating then
+    table.insert(children, parts.caption(tr("panel.create_hint")))
+  end
   return parts.card(children, { key = "pin", gap = 10 })
 end
 

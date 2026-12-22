@@ -23,6 +23,7 @@ local clipboardClearSeconds = noctalia.getConfig("clipboard_clear_seconds")
 local index = store.empty()
 local rowsById = {}
 local unlocked = false
+local vaultMissing = false
 local vaultKeys = nil
 local seeds = {}
 local keyringCache = {}
@@ -39,8 +40,14 @@ local function rebuildRowsById()
   end
 end
 
-local function publishLock(errorCode: string?)
-  state.publish(state.LOCK, { unlocked = unlocked, mode = storageMode, error = errorCode })
+local function publishLock(errorCode: string?, extra)
+  local snapshot = { unlocked = unlocked, mode = storageMode, error = errorCode, vaultMissing = vaultMissing }
+  if extra ~= nil then
+    for k, v in extra do
+      snapshot[k] = v
+    end
+  end
+  state.publish(state.LOCK, snapshot)
 end
 
 local function publishIndex()
@@ -139,6 +146,21 @@ local function unlock(pin: string?)
   end
   vault.load(vaultDeps, pin, function(payload, e, keys)
     if e ~= nil then
+      if e.code == "vault_missing" then
+        vault.save(vaultDeps, pin, "{}", function(saveErr, savedKeys)
+          if saveErr ~= nil then
+            publishLock(saveErr.code)
+            return
+          end
+          vaultMissing = false
+          seeds = {}
+          vaultKeys = savedKeys
+          unlocked = true
+          publishLock(nil, { created = true })
+          state.publish(state.CODES, { codes = {} })
+        end)
+        return
+      end
       publishLock(e.code)
       return
     end
@@ -147,6 +169,7 @@ local function unlock(pin: string?)
       publishLock("corrupt_payload")
       return
     end
+    vaultMissing = false
     seeds = decoded
     vaultKeys = keys
     unlocked = true
@@ -580,6 +603,8 @@ store.load(storeDeps, function(loaded, e, dropped)
   end
   if storageMode == "keyring" then
     unlocked = true
+  else
+    vaultMissing = not vault.exists(vaultDeps)
   end
   publishIndex()
   publishLock(nil)
