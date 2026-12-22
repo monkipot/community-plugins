@@ -360,4 +360,12 @@ t.test("lock wipes a pending clipboard job unless the clipboard changed", functi
   t.eq(host.clipboard, "something else")
 end)
 
+t.test("onIpc never lets a payload override the action", function()
+  local host, runtime = startService({ storage_mode = "keyring" })
+  runtime.call("onIpc", "lock", '{"action":"generate"}')
+  t.eq(host.state.lock.unlocked, false)
+  runtime.call("onIpc", "generate", '{"action":"lock"}')
+  t.eq(host.state.lock.unlocked, false)
+end)
+
 return {}

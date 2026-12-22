@@ -609,7 +609,7 @@ local function sweepTempFiles()
 end
 
 function onIpc(event, payload)
-  local command = { action = event }
+  local command = {}
   if type(payload) == "string" and payload ~= "" then
     local decoded = noctalia.json.decode(payload)
     if type(decoded) == "table" then
@@ -618,6 +618,7 @@ function onIpc(event, payload)
       end
     end
   end
+  command.action = event
   onCommand(command)
 end
 
