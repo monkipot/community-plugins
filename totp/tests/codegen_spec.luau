@@ -204,6 +204,21 @@ t.test("invalidate clears one account or the whole cache", function()
   t.eq(codegen.cached("acct-5", makeTotp(), 59_000), nil)
 end)
 
+t.test("generate keeps only the newest slot per account", function()
+  local deps = fakeDeps({ nowMs = function()
+    return 59_000
+  end })
+  codegen.generate("acct-16", makeTotp(), "JBSWY3DPEHPK3PXP", deps, function() end)
+  t.eq(codegen.cached("acct-16", makeTotp(), 59_000), "123456")
+
+  deps.nowMs = function()
+    return 89_000
+  end
+  codegen.generate("acct-16", makeTotp(), "JBSWY3DPEHPK3PXP", deps, function() end)
+  t.eq(codegen.cached("acct-16", makeTotp(), 89_000), "123456")
+  t.eq(codegen.cached("acct-16", makeTotp(), 59_000), nil)
+end)
+
 -- ── generate: failure paths ──
 
 t.test("generate rejects a missing or empty seed before any side effect", function()

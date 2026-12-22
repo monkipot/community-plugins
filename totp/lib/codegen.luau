@@ -141,12 +141,7 @@ function M.generate(
         if code == nil then
           callback(nil, err("invalid_output", "oathtool output is not a valid code"))
         else
-          local accountSlots = cache[accountId]
-          if accountSlots == nil then
-            accountSlots = {}
-            cache[accountId] = accountSlots
-          end
-          accountSlots[key] = code
+          cache[accountId] = { [key] = code }
           callback(code, nil)
         end
       end
