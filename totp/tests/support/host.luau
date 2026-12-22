@@ -161,6 +161,7 @@ function M.new()
     box = makeNode("box"),
     label = makeNode("label"),
     glyph = makeNode("glyph"),
+    image = makeNode("image"),
     scroll = makeNode("scroll"),
     separator = makeNode("separator"),
     spacer = makeNode("spacer"),

@@ -1,6 +1,7 @@
 --!nonstrict
 
 local state = require("./lib/state.luau")
+local otpauth = require("./lib/otpauth.luau")
 local codegen = require("./lib/codegen.luau")
 local vault = require("./lib/vault.luau")
 local keyring = require("./lib/keyring.luau")
@@ -29,6 +30,9 @@ local visible = {}
 local lastSteps = {}
 local clipboardJob = nil
 local importState = nil
+local exportFile = nil
+local exportUri = nil
+local cleanupExport = nil
 
 local function rebuildRowsById()
   rowsById = {}
@@ -73,6 +77,8 @@ local function lock()
   publishLock(nil)
   state.publish(state.CODES, { codes = {} })
   state.publish(state.IMPORT, { cancelled = true })
+  cleanupExport()
+  state.publish(state.EXPORT, { cleared = true })
 end
 
 local function generateOne(id: string)
@@ -425,6 +431,105 @@ local function importNext(queue: { any }, batch: number, newIds: { string })
   end, 2000)
 end
 
+cleanupExport = function()
+  if exportFile ~= nil then
+    noctalia.removeFile(exportFile)
+    exportFile = nil
+  end
+  exportUri = nil
+end
+
+local function buildExportUri(row, seed)
+  return otpauth.serialize({
+    type = row.type,
+    issuer = row.issuer,
+    label = row.label,
+    secret = seed,
+    algorithm = row.algorithm,
+    digits = row.digits,
+    period = row.period,
+    counter = row.counter,
+  })
+end
+
+local function exportCopy(id: string?)
+  if id == nil or exportUri == nil then
+    return
+  end
+  noctalia.copyToClipboard(exportUri, "text/plain")
+  noctalia.osd.show("clipboard", "otpauth://…")
+  state.send("copied", { id = id })
+end
+
+local function exportClose()
+  cleanupExport()
+  state.publish(state.EXPORT, { cleared = true })
+end
+
+local function startExport(id: string?)
+  if not unlocked then
+    noctalia.log("totp: export ignored while locked")
+    return
+  end
+  if id == nil or rowsById[id] == nil then
+    return
+  end
+  local row = rowsById[id]
+  local seed = seeds[id] or keyringCache[id]
+  if seed == nil then
+    if storageMode == "keyring" then
+      keyring.lookup(keyringDeps, id, function(looked)
+        if looked ~= nil then
+          keyringCache[id] = looked
+          startExport(id)
+        else
+          noctalia.log("totp: export could not read the keyring")
+        end
+      end)
+    end
+    return
+  end
+  cleanupExport()
+  local uri, uriErr = buildExportUri(row, seed)
+  if uri == nil then
+    noctalia.log(`totp: export serialization failed: {uriErr.message}`)
+    return
+  end
+  local dir = noctalia.pluginDataDir()
+  if type(dir) ~= "string" then
+    return
+  end
+  local dataPath = `{dir}/export-data-{id}.tmp`
+  local pngPath = `{dir}/export-{id}.png`
+  if not noctalia.writeFile(dataPath, uri) then
+    noctalia.log("totp: export could not stage the URI file")
+    return
+  end
+  exportUri = uri
+  local launched = noctalia.runAsync({
+    "sh",
+    "-c",
+    'chmod 600 "$1" && qrencode -o "$2" -s 8 -m 2 < "$1" && chmod 600 "$2"',
+    "sh",
+    dataPath,
+    pngPath,
+  }, function(result)
+    noctalia.removeFile(dataPath)
+    if result == nil or result.timedOut or result.exitCode ~= 0 then
+      cleanupExport()
+      noctalia.log("totp: qrencode failed")
+      return
+    end
+    exportFile = pngPath
+    state.publish(state.EXPORT, { id = id, file = pngPath })
+  end, 5000)
+  if launched == false then
+    noctalia.removeFile(dataPath)
+    cleanupExport()
+    noctalia.log("totp: could not launch qrencode")
+  end
+end
+
 local function onCommand(command)
   if type(command) ~= "table" then
     return
@@ -436,6 +541,12 @@ local function onCommand(command)
     lock()
   elseif action == "import" then
     startImport(command.file)
+  elseif action == "export" then
+    startExport(command.id)
+  elseif action == "export_copy" then
+    exportCopy(command.id)
+  elseif action == "export_close" then
+    exportClose()
   elseif action == "import_confirm" then
     if importState ~= nil and command.batch == importState.batch then
       importNext(importState.items, importState.batch, {})
@@ -469,7 +580,7 @@ end
 
 
 
-local TEMP_PREFIXES = { "totp-seed-", "keyring-seed-", "vault-" }
+local TEMP_PREFIXES = { "totp-seed-", "keyring-seed-", "vault-", "export-" }
 
 local function sweepTempFiles()
   local dir = noctalia.pluginDataDir()
@@ -478,7 +589,7 @@ local function sweepTempFiles()
     return
   end
   for _, name in entries do
-    if string.match(name, "%.tmp$") then
+    if string.match(name, "%.tmp$") or string.match(name, "%.png$") then
       for _, prefix in TEMP_PREFIXES do
         if string.sub(name, 1, #prefix) == prefix then
           pcall(noctalia.removeFile, `{dir}/{name}`)

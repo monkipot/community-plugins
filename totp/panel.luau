@@ -17,10 +17,13 @@ local ctx = {
   importDraft = "",
   importSeed = 0,
   importPreview = nil,
+  exportId = nil,
+  exportSnapshot = nil,
 }
 local lock = nil
 local index = nil
 local codes = nil
+local exports = nil
 local isOpen = false
 
 local revealCodes = noctalia.getConfig("reveal_codes") == true
@@ -121,7 +124,23 @@ local function accountRow(row)
       ui.label({ text = display, fontSize = 18, fontWeight = "semibold", color = if urgent then "error" else "primary" })
     )),
     ui.column({ gap = 4, align = "end" }, parts.nodes(
-      ui.label({ text = `{math.ceil(remaining / 1000)}s`, fontSize = 11, color = if urgent then "error" else "on_surface_variant" }),
+      ui.row({ gap = 4, align = "center" }, parts.nodes(
+        ui.button({
+          key = `export-{row.id}`,
+          glyph = "qr-code",
+          variant = "ghost",
+          controlSize = "sm",
+          tooltip = tr("panel.export_title"),
+          onClick = function()
+            ctx.exportId = row.id
+            ctx.exportSnapshot = nil
+            ctx.screen = "export"
+            state.send("export", { id = row.id })
+            render()
+          end,
+        }),
+        ui.label({ text = `{math.ceil(remaining / 1000)}s`, fontSize = 11, color = if urgent then "error" else "on_surface_variant" })
+      )),
       ui.progress({
         width = 56,
         height = 4,
@@ -331,6 +350,58 @@ local function importScreen()
   return parts.card(children, { key = "import", gap = 10, flexGrow = 1 })
 end
 
+local function exportScreen()
+  local snapshot = ctx.exportSnapshot
+  local ready = snapshot ~= nil and snapshot.id == ctx.exportId and snapshot.file ~= nil
+  local row = nil
+  for _, account in if index ~= nil and type(index.accounts) == "table" then index.accounts else {} do
+    if account.id == ctx.exportId then
+      row = account
+    end
+  end
+  local children = {}
+  table.insert(children, ui.row({ gap = 8, align = "center" }, parts.nodes(
+    ui.button({
+      key = "export-back",
+      glyph = "arrow-left",
+      variant = "ghost",
+      tooltip = tr("panel.back"),
+      onClick = function()
+        state.send("export_close")
+        ctx.screen = nil
+        ctx.exportId = nil
+        ctx.exportSnapshot = nil
+        render()
+      end,
+    }),
+    parts.title(tr("panel.export_title"), { flexGrow = 1 })
+  )))
+  if row ~= nil then
+    table.insert(children, parts.caption(displayName(row), "on_surface"))
+  end
+  table.insert(children, parts.banner("error", "alert-circle", tr("panel.export_warning"), nil, "export-warning"))
+  if ready then
+    table.insert(children, ui.image({
+      key = "export-qr",
+      path = snapshot.file,
+      width = 220,
+      height = 220,
+      fit = "contain",
+    }))
+    table.insert(children, ui.button({
+      key = "export-copy",
+      text = tr("panel.export_copy"),
+      variant = "primary",
+      onClick = function()
+        state.send("export_copy", { id = ctx.exportId })
+      end,
+    }))
+  else
+    table.insert(children, parts.caption(tr("panel.export_waiting")))
+  end
+  return parts.card(children, { key = "export", gap = 10, align = "center" })
+end
+
 function render()
   if not isOpen then
     return
@@ -341,6 +412,8 @@ function render()
     table.insert(body, pinScreen())
   elseif ctx.screen == "import" then
     table.insert(body, importScreen())
+  elseif ctx.screen == "export" then
+    table.insert(body, exportScreen())
   elseif index == nil then
     table.insert(body, parts.card({ parts.caption(tr("panel.starting")) }, { key = "starting" }))
   else
@@ -394,17 +467,32 @@ noctalia.state.watch(state.IMPORT, function(value)
   render()
 end)
 
+noctalia.state.watch(state.EXPORT, function(value)
+  ctx.exportSnapshot = value
+  if value ~= nil and value.cleared == true then
+    if ctx.screen == "export" then
+      ctx.screen = nil
+      ctx.exportId = nil
+      ctx.exportSnapshot = nil
+    end
+  end
+  render()
+end)
+
 function onOpen(_context)
   isOpen = true
   lock = noctalia.state.get(state.LOCK)
   index = noctalia.state.get(state.INDEX)
   codes = noctalia.state.get(state.CODES)
+  exports = noctalia.state.get(state.EXPORT)
   ctx.query = ""
   ctx.draft = ""
   ctx.copiedId = nil
   ctx.screen = nil
   ctx.importDraft = ""
   ctx.importPreview = nil
+  ctx.exportId = nil
+  ctx.exportSnapshot = exports
   panel.setWantsSecondTicks(true)
   state.send("panel", { open = true })
   requestGenerate()

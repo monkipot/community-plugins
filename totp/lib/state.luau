@@ -10,6 +10,7 @@ M.INDEX = "index"
 M.LOCK = "lock"
 M.CODES = "codes"
 M.IMPORT = "import_preview"
+M.EXPORT = "export"
 M.COMMAND = "command"
 
 function M.publish(key: string, value: any)

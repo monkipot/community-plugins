@@ -271,4 +271,65 @@ t.test("import rejects files outside the data dir and previews duplicates", func
   t.eq(#host.state.index.accounts, 1)
 end)
 
+t.test("export renders a QR from a staged file without the seed in argv or state", function()
+  local host = startService({ storage_mode = "keyring" }, {
+    ["/data/accounts.json"] = '{"schema":1,"accounts":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","type":"totp","issuer":"GitHub","label":"alice","algorithm":"sha1","digits":6,"period":30,"storage":"keyring"}]}',
+  })
+
+  host.command({ action = "export", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
+  t.eq(host.finish("secret-tool lookup", { exitCode = 0, stdout = "JBSWY3DPEHPK3PXP\n" }), true)
+  local sawSeedInArgv = false
+  for _, process in host.processes do
+    if string.find(table.concat(process.argv, " "), "JBSWY3DPEHPK3PXP", 1, true) then
+      sawSeedInArgv = true
+    end
+  end
+  t.eq(sawSeedInArgv, false)
+  t.eq(host.finish("qrencode", { exitCode = 0 }, function(process)
+    host.files[process.argv[6]] = "PNG"
+  end), true)
+  t.eq(host.files["/data/export-data-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.tmp"], nil)
+  local snapshot = host.state.export
+  t.eq(snapshot.id, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+  t.eq(snapshot.file, "/data/export-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png")
+  t.eq(host.state.export.file, "/data/export-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png")
+
+  host.command({ action = "export_copy", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
+  t.eq(string.sub(host.clipboard or "", 1, 8), "otpauth:")
+  t.eq(string.find(host.clipboard or "", "JBSWY3DPEHPK3PXP", 1, true) ~= nil, true)
+  local command = host.state.command
+  t.eq(command.action, "copied")
+  t.eq(command.id, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+
+  host.command({ action = "export_close" })
+  t.eq(host.state.export.cleared, true)
+  t.eq(host.files["/data/export-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png"], nil)
+end)
+
+t.test("a second export removes the previous PNG and lock clears everything", function()
+  local host = startService({ storage_mode = "keyring" }, {
+    ["/data/accounts.json"] = '{"schema":1,"accounts":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","type":"totp","issuer":"GitHub","label":"alice","algorithm":"sha1","digits":6,"period":30,"storage":"keyring"},{"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","type":"totp","issuer":"ACME","label":"bob","algorithm":"sha1","digits":6,"period":30,"storage":"keyring"}]}',
+  })
+
+  host.command({ action = "export", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
+  t.eq(host.finish("secret-tool lookup", { exitCode = 0, stdout = "JBSWY3DPEHPK3PXP\n" }), true)
+  t.eq(host.finish("qrencode", { exitCode = 0 }, function(process)
+    host.files[process.argv[6]] = "PNG"
+  end), true)
+  t.eq(host.files["/data/export-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png"], "PNG")
+
+  host.command({ action = "export", id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" })
+  t.eq(host.finish("secret-tool lookup", { exitCode = 0, stdout = "GEZDGNBVGY3TQOJQ\n" }), true)
+  t.eq(host.finish("qrencode", { exitCode = 0 }, function(process)
+    host.files[process.argv[6]] = "PNG"
+  end), true)
+  t.eq(host.files["/data/export-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png"], nil)
+  t.eq(host.files["/data/export-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png"], "PNG")
+  t.eq(host.state.export.id, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+
+  host.idleWatches[1].callback(true)
+  t.eq(host.state.export.cleared, true)
+  t.eq(host.files["/data/export-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png"], nil)
+end)
+
 return {}

@@ -35,7 +35,11 @@
     "import_source": "Detected format: {source}",
     "import_accounts": "{n} account(s) ready to import",
     "import_duplicates": "{n} already present (skipped)",
-    "import_rejected": "{n} not importable"
+    "import_rejected": "{n} not importable",
+    "export_title": "Export account",
+    "export_warning": "This QR code and URI contain your secret. Anyone who sees them can generate your codes.",
+    "export_copy": "Copy the otpauth:// URI",
+    "export_waiting": "Generating the QR code…"
   },
   "settings": {
     "storage_mode": {

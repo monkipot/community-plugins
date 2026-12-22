@@ -271,4 +271,36 @@ t.test("the import preview lists accounts and confirm reports the batch", functi
   t.eq(command.batch, 5)
 end)
 
+t.test("the export screen shows the QR once ready and copy reports to the service", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "vault", error = nil })
+  publish(host, "index", { accounts = INDEX_ROWS })
+  publish(host, "codes", { codes = {} })
+  local exportButton = findByKey(host, `export-a1`)
+  t.eq(exportButton ~= nil, true)
+  exportButton.props.onClick()
+  local command = host.state.command
+  t.eq(command.action, "export")
+  t.eq(command.id, "a1")
+  t.eq(host.findText(host.panelTree, "panel.export_waiting") ~= nil, true)
+
+  publish(host, "export", { id = "a1", file = "/data/export-a1.png" })
+  local images = host.findAll(host.panelTree, "image")
+  t.eq(#images, 1)
+  t.eq(images[1].props.path, "/data/export-a1.png")
+  t.eq(host.findText(host.panelTree, "panel.export_warning") ~= nil, true)
+
+  local copy = findByKey(host, "export-copy")
+  t.eq(copy ~= nil, true)
+  copy.props.onClick()
+  local copyCommand = host.state.command
+  t.eq(copyCommand.action, "export_copy")
+  t.eq(copyCommand.id, "a1")
+
+  publish(host, "export", { cleared = true })
+  t.eq(host.findText(host.panelTree, "panel.export_waiting") == nil, true)
+  t.eq(host.findText(host.panelTree, "GitHub · perso") ~= nil, true)
+end)
+
 return {}
