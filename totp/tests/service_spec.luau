@@ -87,6 +87,7 @@ local function startUnlocked(host, runtime)
   host.files["/data/vault.enc"] = vault.buildHeader(SALT, IV, vault.DEFAULT_PARAMS) .. "CIPHERTEXT" .. KEY2_OK
   host.files["/data/accounts.json"] = ACCOUNTS_JSON
   host.command({ action = "unlock", pin = "1234" })
+  host.drain("umask", { exitCode = 0 })
   t.eq(host.finish("argon2", { exitCode = 0, stdout = ARGON2_OK }), true)
   host.drain("chmod", { exitCode = 0 })
   t.eq(host.finish("dgst", function(p)
@@ -111,6 +112,7 @@ t.test("unlock with a wrong PIN publishes auth_failed and stays locked", functio
   local vault = runtime.require("lib/vault" .. ".luau")
   host.files["/data/vault.enc"] = vault.buildHeader(SALT, IV, vault.DEFAULT_PARAMS) .. "CIPHERTEXT" .. KEY2_OK
   host.command({ action = "unlock", pin = "9999" })
+  host.drain("umask", { exitCode = 0 })
   t.eq(host.finish("argon2", { exitCode = 0, stdout = ARGON2_WRONG }), true)
   host.drain("chmod", { exitCode = 0 })
   t.eq(host.finish("dgst", function(p)
@@ -132,6 +134,7 @@ t.test("unlock with the right PIN unlocks, resolves codes, idle locks, exit purg
   startUnlocked(host, runtime)
 
   host.command({ action = "generate", ids = { "a1" } })
+  host.drain("umask", { exitCode = 0 })
   host.drain("chmod", { exitCode = 0 })
   t.eq(host.finish("oathtool", { exitCode = 0, stdout = "123456\n" }), true)
   t.eq(host.state.codes.codes, { a1 = "123456" })
@@ -151,6 +154,7 @@ t.test("copied schedules an erase that clears only an unchanged clipboard", func
   local host, runtime = startService({ clipboard_clear_seconds = 10 }, { ["/data/accounts.json"] = ACCOUNTS_JSON })
   startUnlocked(host, runtime)
   host.command({ action = "generate", ids = { "a1" } })
+  host.drain("umask", { exitCode = 0 })
   host.drain("chmod", { exitCode = 0 })
   t.eq(host.finish("oathtool", { exitCode = 0, stdout = "123456\n" }), true)
 
@@ -173,6 +177,7 @@ t.test("keyring mode starts unlocked; add and remove go through secret-tool", fu
 
   host.command({ action = "add", issuer = "GitHub", label = "perso", type = "totp", seed = SEED })
   t.eq(host.finish("rand", { exitCode = 0, stdout = string.rep("ab", 16) }), true)
+  host.drain("umask", { exitCode = 0 })
   host.drain("chmod", { exitCode = 0 })
   local sawStoreScript = false
   for _, process in host.processes do
@@ -204,6 +209,7 @@ t.test("add in vault mode writes the seed into a re-encrypted vault", function()
 
   host.command({ action = "add", issuer = "GitHub", label = "perso", type = "totp", seed = SEED })
   t.eq(host.finish("rand", { exitCode = 0, stdout = string.rep("cd", 16) }), true)
+  host.drain("umask", { exitCode = 0 })
   t.eq(host.finish("rand", { exitCode = 0, stdout = IV }), true)
   host.drain("chmod", { exitCode = 0 })
   t.eq(host.finish("enc -aes", { exitCode = 0 }, function(p)
@@ -242,6 +248,7 @@ t.test("import stages from a data-dir file, previews without secrets, applies on
 
   host.command({ action = "import_confirm", batch = preview.batch })
   host.drain("rand", { exitCode = 0, stdout = string.rep("ef", 16) })
+  host.drain("umask", { exitCode = 0 })
   host.drain("chmod", { exitCode = 0 })
   t.eq(host.finish("secret-tool store", { exitCode = 0 }), true)
   host.drain("chmod", { exitCode = 0 })
@@ -278,6 +285,7 @@ t.test("export renders a QR from a staged file without the seed in argv or state
 
   host.command({ action = "export", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
   t.eq(host.finish("secret-tool lookup", { exitCode = 0, stdout = "JBSWY3DPEHPK3PXP\n" }), true)
+  host.drain("umask", { exitCode = 0 })
   local sawSeedInArgv = false
   for _, process in host.processes do
     if string.find(table.concat(process.argv, " "), "JBSWY3DPEHPK3PXP", 1, true) then
@@ -314,6 +322,7 @@ t.test("a second export removes the previous PNG and lock clears everything", fu
 
   host.command({ action = "export", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
   t.eq(host.finish("secret-tool lookup", { exitCode = 0, stdout = "JBSWY3DPEHPK3PXP\n" }), true)
+  host.drain("umask", { exitCode = 0 })
   t.eq(host.finish("qrencode", { exitCode = 0 }, function(process)
     host.files[process.argv[6]] = "PNG"
   end), true)
@@ -321,6 +330,7 @@ t.test("a second export removes the previous PNG and lock clears everything", fu
 
   host.command({ action = "export", id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" })
   t.eq(host.finish("secret-tool lookup", { exitCode = 0, stdout = "GEZDGNBVGY3TQOJQ\n" }), true)
+  host.drain("umask", { exitCode = 0 })
   t.eq(host.finish("qrencode", { exitCode = 0 }, function(process)
     host.files[process.argv[6]] = "PNG"
   end), true)
@@ -339,10 +349,12 @@ t.test("lock wipes a pending clipboard job unless the clipboard changed", functi
   })
   local function generateCode()
     host.command({ action = "generate", ids = { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } })
-    host.drain("chmod", { exitCode = 0 })
     if host.finish("secret-tool lookup", { exitCode = 0, stdout = "JBSWY3DPEHPK3PXP\n" }) then
+      host.drain("umask", { exitCode = 0 })
       host.drain("chmod", { exitCode = 0 })
     end
+    host.drain("umask", { exitCode = 0 })
+    host.drain("chmod", { exitCode = 0 })
     t.eq(host.finish("oathtool", { exitCode = 0, stdout = "123456\n" }), true)
   end
 
@@ -378,6 +390,7 @@ t.test("a double import_confirm applies the batch only once", function()
   host.command({ action = "import_confirm", batch = preview.batch })
   host.command({ action = "import_confirm", batch = preview.batch })
   host.drain("rand", { exitCode = 0, stdout = string.rep("ef", 16) })
+  host.drain("umask", { exitCode = 0 })
   host.drain("chmod", { exitCode = 0 })
   t.eq(host.finish("secret-tool store", { exitCode = 0 }), true)
   host.drain("chmod", { exitCode = 0 })

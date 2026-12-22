@@ -512,33 +512,47 @@ local function startExport(id: string?)
   end
   local dataPath = `{dir}/export-data-{id}.tmp`
   local pngPath = `{dir}/export-{id}.png`
-  if not noctalia.writeFile(dataPath, uri) then
-    noctalia.log("totp: export could not stage the URI file")
-    return
-  end
-  exportUri = uri
-  local launched = noctalia.runAsync({
+  noctalia.runAsync({
     "sh",
     "-c",
-    'chmod 600 "$1" && qrencode -o "$2" -s 8 -m 2 < "$1" && chmod 600 "$2"',
+    'umask 077; for p in "$@"; do : > "$p"; done',
     "sh",
     dataPath,
     pngPath,
-  }, function(result)
-    noctalia.removeFile(dataPath)
-    if result == nil or result.timedOut or result.exitCode ~= 0 then
-      cleanupExport()
-      noctalia.log("totp: qrencode failed")
+  }, function(stageResult)
+    if stageResult == nil or stageResult.timedOut or stageResult.exitCode ~= 0 then
+      noctalia.log("totp: export could not stage the files")
       return
     end
-    exportFile = pngPath
-    state.publish(state.EXPORT, { id = id, file = pngPath })
-  end, 5000)
-  if launched == false then
-    noctalia.removeFile(dataPath)
-    cleanupExport()
-    noctalia.log("totp: could not launch qrencode")
-  end
+    if not noctalia.writeFile(dataPath, uri) then
+      noctalia.removeFile(dataPath)
+      noctalia.log("totp: export could not stage the URI file")
+      return
+    end
+    exportUri = uri
+    local launched = noctalia.runAsync({
+      "sh",
+      "-c",
+      'chmod 600 "$1" && qrencode -o "$2" -s 8 -m 2 < "$1" && chmod 600 "$2"',
+      "sh",
+      dataPath,
+      pngPath,
+    }, function(result)
+      noctalia.removeFile(dataPath)
+      if result == nil or result.timedOut or result.exitCode ~= 0 then
+        cleanupExport()
+        noctalia.log("totp: qrencode failed")
+        return
+      end
+      exportFile = pngPath
+      state.publish(state.EXPORT, { id = id, file = pngPath })
+    end, 5000)
+    if launched == false then
+      noctalia.removeFile(dataPath)
+      cleanupExport()
+      noctalia.log("totp: could not launch qrencode")
+    end
+  end, 2000)
 end
 
 local function onCommand(command)

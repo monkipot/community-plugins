@@ -12,6 +12,12 @@ local function err(code: string, message: string)
   return { code = code, message = message }
 end
 
+local STAGE_SCRIPT = 'umask 077; for p in "$@"; do : > "$p"; done'
+
+local function stageFiles(deps: any, files: { string }, callback: (boolean) -> ())
+  deps.stageFiles(files, callback)
+end
+
 function M.timeStep(nowMs: number, period: number): number
   return math.floor(nowMs / 1000 / period)
 end
@@ -104,13 +110,19 @@ function M.generate(
     return
   end
   local path = `{dir}/totp-seed-{accountId}-{key}.tmp`
-  local written = deps.writeFile(path, seed)
-  if not written then
-    callback(nil, err("write_failed", `failed to write seed file {path}`))
-    return
-  end
+  stageFiles(deps, { path }, function(staged)
+    if not staged then
+      deps.removeFile(path)
+      callback(nil, err("write_failed", `failed to stage seed file {path}`))
+      return
+    end
+    local written = deps.writeFile(path, seed)
+    if not written then
+      callback(nil, err("write_failed", `failed to write seed file {path}`))
+      return
+    end
 
-  deps.runAsync({ "chmod", "600", path }, function(chmodResult)
+    deps.runAsync({ "chmod", "600", path }, function(chmodResult)
     if chmodResult == nil or chmodResult.timedOut or chmodResult.exitCode ~= 0 then
       deps.removeFile(path)
       callback(nil, err("write_failed", "failed to restrict seed file permissions"))
@@ -140,12 +152,22 @@ function M.generate(
       end
     end, TIMEOUT_MS)
   end, TIMEOUT_MS)
+  end)
 end
 
 function M.noctaliaDeps()
   return {
     commandExists = noctalia.commandExists,
     nowMs = noctalia.nowMs,
+    stageFiles = function(paths: { string }, onDone: (boolean) -> ())
+      local argv = { "sh", "-c", STAGE_SCRIPT, "sh" }
+      for _, p in paths do
+        table.insert(argv, p)
+      end
+      noctalia.runAsync(argv, function(result)
+        onDone(result ~= nil and not result.timedOut and result.exitCode == 0)
+      end, 2000)
+    end,
     dataDir = function()
       return noctalia.pluginDataDir()
     end,

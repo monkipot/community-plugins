@@ -246,6 +246,7 @@ t.test("the import button opens the screen and analyze stages the draft in a dat
   t.eq(analyze ~= nil, true)
   t.eq(analyze.props.enabled, true)
   analyze.props.onClick()
+  host.drain("umask", { exitCode = 0 })
 
   local command = host.state.command
   t.eq(command.action, "import")

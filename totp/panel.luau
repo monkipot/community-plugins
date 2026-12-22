@@ -263,8 +263,24 @@ local function analyzeImport()
     return
   end
   local path = `{dir}/import-{noctalia.nowMs()}.tmp`
-  noctalia.writeFile(path, ctx.importDraft or "")
-  state.send("import", { file = path })
+  noctalia.runAsync({
+    "sh",
+    "-c",
+    'umask 077; for p in "$@"; do : > "$p"; done',
+    "sh",
+    path,
+  }, function(stageResult)
+    if stageResult == nil or stageResult.timedOut or stageResult.exitCode ~= 0 then
+      noctalia.log("totp: import could not stage the file")
+      return
+    end
+    if not noctalia.writeFile(path, ctx.importDraft or "") then
+      noctalia.removeFile(path)
+      noctalia.log("totp: import could not write the staged file")
+      return
+    end
+    state.send("import", { file = path })
+  end, 2000)
 end
 
 local function closeImport()

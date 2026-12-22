@@ -11,6 +11,12 @@ local function err(code: string, message: string)
   return { code = code, message = message }
 end
 
+local STAGE_SCRIPT = 'umask 077; for p in "$@"; do : > "$p"; done'
+
+local function stageFiles(deps: any, files: { string }, callback: (boolean) -> ())
+  deps.stageFiles(files, callback)
+end
+
 function M.buildStoreArgv(seedPath: string, label: string, id: string): { string }
   return {
     "sh",
@@ -75,21 +81,27 @@ function M.store(
     return
   end
   local seedPath = `{dir}/keyring-seed-{id}.tmp`
-  if not deps.writeFile(seedPath, seed) then
-    callback(err("write_failed", "failed to write the seed file"))
-    return
-  end
-  deps.runAsync({ "chmod", "600", seedPath }, function(chmodResult)
-    if chmodResult == nil or chmodResult.timedOut or chmodResult.exitCode ~= 0 then
-      deps.removeFile(seedPath)
-      callback(err("write_failed", "failed to restrict seed file permissions"))
+  stageFiles(deps, { seedPath }, function(staged)
+    if not staged then
+      callback(err("write_failed", "failed to stage the seed file"))
       return
     end
-    deps.runAsync(M.buildStoreArgv(seedPath, label or `authenticator account {id}`, id), function(result)
-      deps.removeFile(seedPath)
-      callback(interpret(result))
+    if not deps.writeFile(seedPath, seed) then
+      callback(err("write_failed", "failed to write the seed file"))
+      return
+    end
+    deps.runAsync({ "chmod", "600", seedPath }, function(chmodResult)
+      if chmodResult == nil or chmodResult.timedOut or chmodResult.exitCode ~= 0 then
+        deps.removeFile(seedPath)
+        callback(err("write_failed", "failed to restrict seed file permissions"))
+        return
+      end
+      deps.runAsync(M.buildStoreArgv(seedPath, label or `authenticator account {id}`, id), function(result)
+        deps.removeFile(seedPath)
+        callback(interpret(result))
+      end, TIMEOUT_MS)
     end, TIMEOUT_MS)
-  end, TIMEOUT_MS)
+  end)
 end
 
 function M.lookup(deps: any, id: string?, callback: (string?, { code: string, message: string }?) -> ())
@@ -129,6 +141,15 @@ function M.noctaliaDeps()
     commandExists = noctalia.commandExists,
     dataDir = function()
       return noctalia.pluginDataDir()
+    end,
+    stageFiles = function(paths: { string }, onDone: (boolean) -> ())
+      local argv = { "sh", "-c", STAGE_SCRIPT, "sh" }
+      for _, p in paths do
+        table.insert(argv, p)
+      end
+      noctalia.runAsync(argv, function(result)
+        onDone(result ~= nil and not result.timedOut and result.exitCode == 0)
+      end, 2000)
     end,
     writeFile = function(path: string, contents: string)
       return noctalia.writeFile(path, contents)

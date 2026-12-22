@@ -59,6 +59,10 @@ local function fakeDeps(opts)
     removeFile = function(path)
       table.insert(d.calls.removed, path)
     end,
+    stageFiles = function(paths, onDone)
+      table.insert(d.calls.argvs, { "umask", table.concat(paths, " ") })
+      onDone(opts.stageOk ~= false)
+    end,
     runAsync = function(argv, onResult, _timeoutMs)
       table.insert(d.calls.argvs, argv)
       if argv[1] == "chmod" then
@@ -159,9 +163,10 @@ t.test("generate writes a seed file, runs oathtool, cleans up and caches", funct
   t.eq(#deps.calls.writes, 1)
   t.eq(deps.calls.writes[1].contents, "JBSWY3DPEHPK3PXP")
   t.eq(deps.calls.writes[1].path, "/data/totp-seed-acct-1-1.tmp")
-  t.eq(deps.calls.argvs[1], { "chmod", "600", "/data/totp-seed-acct-1-1.tmp" })
-  t.eq(deps.calls.argvs[2][1], "oathtool")
-  t.eq(deps.calls.argvs[2][#deps.calls.argvs[2]], "@/data/totp-seed-acct-1-1.tmp")
+  t.eq(deps.calls.argvs[1][1], "umask")
+  t.eq(deps.calls.argvs[2], { "chmod", "600", "/data/totp-seed-acct-1-1.tmp" })
+  t.eq(deps.calls.argvs[3][1], "oathtool")
+  t.eq(deps.calls.argvs[3][#deps.calls.argvs[3]], "@/data/totp-seed-acct-1-1.tmp")
   t.eq(deps.calls.removed, { "/data/totp-seed-acct-1-1.tmp" })
   t.eq(codegen.cached("acct-1", makeTotp(), 59_000), "123456")
   t.eq(codegen.cached("acct-1", makeTotp(), 90_000), nil)
@@ -178,7 +183,7 @@ t.test("generate serves the same slot from cache without touching the disk", fun
   t.eq(result.err, nil)
   t.eq(result.code, "123456")
   t.eq(#deps.calls.writes, writesAfterFirst)
-  t.eq(#deps.calls.argvs, 2)
+  t.eq(#deps.calls.argvs, 3)
 end)
 
 t.test("generate caches HOTP by counter, not by time", function()
@@ -243,7 +248,18 @@ t.test("generate fails closed when the seed file cannot be written", function()
   end)
   t.eq(result.code, nil)
   t.eq(result.err.code, "write_failed")
-  t.eq(#deps.calls.argvs, 0)
+  t.eq(#deps.calls.argvs, 1)
+end)
+
+t.test("generate fails closed when staging fails", function()
+  local deps = fakeDeps({ stageOk = false })
+  local result
+  codegen.generate("acct-15", makeTotp(), "JBSWY3DPEHPK3PXP", deps, function(code, e)
+    result = { code = code, err = e }
+  end)
+  t.eq(result.code, nil)
+  t.eq(result.err.code, "write_failed")
+  t.eq(#deps.calls.removed, 1)
 end)
 
 t.test("generate removes the seed file when chmod fails", function()

@@ -16,8 +16,31 @@ local TIMEOUT_MS = 15000
 M.DEFAULT_PARAMS = { t = 2, m = 19456, p = 1 }
 M.HEADER_LEN = HEADER_LEN
 
+local STAGE_SCRIPT = 'umask 077; for p in "$@"; do : > "$p"; done'
+
 local function err(code: string, message: string)
   return { code = code, message = message }
+end
+
+local function stageFiles(deps: any, files: { string }, callback)
+  deps.stageFiles(files, function(ok)
+    if ok then
+      callback(nil)
+    else
+      callback(err("write_failed", "failed to stage private files"))
+    end
+  end)
+end
+
+function M.tagsEqual(a: any, b: any): boolean
+  if type(a) ~= "string" or type(b) ~= "string" or #a ~= #b then
+    return false
+  end
+  local diff = 0
+  for i = 1, #a do
+    diff += bit32.bxor(string.byte(a, i), string.byte(b, i))
+  end
+  return diff == 0
 end
 
 local function buildHeader(saltHex: string, ivHex: string, params): string
@@ -105,7 +128,7 @@ function M.buildEncArgv(plainPath: string, keyPath: string, ivHex: string, ciphe
   return {
     "sh",
     "-c",
-    'openssl enc -aes-256-cbc -K "$(cat "$2")" -iv "$3" -in "$1" -out "$4"',
+    'umask 077; openssl enc -aes-256-cbc -K "$(cat "$2")" -iv "$3" -in "$1" -out "$4"',
     "sh",
     plainPath,
     keyPath,
@@ -306,7 +329,13 @@ function M.save(deps: any, pin: string?, payloadText: string, callback: ({ code:
   end
   local p = paths(dir)
   cleanup(deps, p)
-  randHex(deps, function(saltHex, saltErr)
+  stageFiles(deps, { p.pin, p.plain, p.key1, p.key2, p.macin, p.cipher }, function(stageErr)
+    if stageErr ~= nil then
+      cleanup(deps, p)
+      callback(stageErr)
+      return
+    end
+    randHex(deps, function(saltHex, saltErr)
     if saltErr then
       cleanup(deps, p)
       callback(saltErr)
@@ -328,6 +357,7 @@ function M.save(deps: any, pin: string?, payloadText: string, callback: ({ code:
       end)
     end)
   end)
+  end)
 end
 
 function M.saveWithKeys(deps: any, keys: any, payloadText: string, callback: ({ code: string, message: string }?) -> ())
@@ -342,13 +372,20 @@ function M.saveWithKeys(deps: any, keys: any, payloadText: string, callback: ({ 
   end
   local p = paths(dir)
   cleanup(deps, p)
-  randHex(deps, function(ivHex, ivErr)
-    if ivErr then
+  stageFiles(deps, { p.plain, p.key1, p.key2, p.macin, p.cipher }, function(stageErr)
+    if stageErr ~= nil then
       cleanup(deps, p)
-      callback(ivErr)
+      callback(stageErr)
       return
     end
-    seal(deps, p, keys.saltHex, ivHex, keys, payloadText, false, callback)
+    randHex(deps, function(ivHex, ivErr)
+      if ivErr then
+        cleanup(deps, p)
+        callback(ivErr)
+        return
+      end
+      seal(deps, p, keys.saltHex, ivHex, keys, payloadText, false, callback)
+    end)
   end)
 end
 
@@ -374,6 +411,12 @@ function M.load(
     callback(nil, parseErr)
     return
   end
+  stageFiles(deps, { p.pin, p.key1, p.key2, p.cipher, p.macin, p.out }, function(stageErr)
+    if stageErr ~= nil then
+      cleanup(deps, p)
+      callback(nil, stageErr)
+      return
+    end
   deriveKeys(deps, p, pin, vault.saltHex, vault.params, function(keys, deriveErr)
     if deriveErr then
       cleanup(deps, p)
@@ -410,7 +453,7 @@ function M.load(
           callback(nil, err("mac_failed", "HMAC computation failed"))
           return
         end
-        if tag ~= vault.tagHex then
+        if not M.tagsEqual(tag, vault.tagHex) then
           cleanup(deps, p)
           callback(nil, err("auth_failed", "wrong PIN or corrupted vault"))
           return
@@ -432,6 +475,7 @@ function M.load(
       end, TIMEOUT_MS)
     end)
   end)
+  end)
 end
 
 function M.noctaliaDeps()
@@ -439,6 +483,15 @@ function M.noctaliaDeps()
     commandExists = noctalia.commandExists,
     dataDir = function()
       return noctalia.pluginDataDir()
+    end,
+    stageFiles = function(paths: { string }, onDone: (boolean) -> ())
+      local argv = { "sh", "-c", STAGE_SCRIPT, "sh" }
+      for _, p in paths do
+        table.insert(argv, p)
+      end
+      noctalia.runAsync(argv, function(result)
+        onDone(result ~= nil and not result.timedOut and result.exitCode == 0)
+      end, 2000)
     end,
     writeFile = function(path: string, contents: string)
       return noctalia.writeFile(path, contents)

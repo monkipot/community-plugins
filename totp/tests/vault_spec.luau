@@ -89,6 +89,9 @@ local function fakeDeps(opts)
       table.insert(d.calls.removed, path)
       d.files[path] = nil
     end,
+    stageFiles = function(paths, onDone)
+      onDone(opts.stageOk ~= false)
+    end,
     runAsync = function(argv, onResult, _timeoutMs)
       table.insert(d.calls.argvs, argv)
       local done = function(exitCode, stdout)
@@ -169,6 +172,25 @@ end)
 
 -- ── pure: key split and output parsing ──
 
+t.test("tagsEqual compares in constant time and rejects length mismatches", function()
+  local tag = string.rep("0f", 32)
+  t.eq(vault.tagsEqual(tag, tag), true)
+  t.eq(vault.tagsEqual(tag, string.rep("0e", 32)), false)
+  t.eq(vault.tagsEqual(tag, string.sub(tag, 1, 63)), false)
+  t.eq(vault.tagsEqual(tag, nil), false)
+  t.eq(vault.tagsEqual(nil, tag), false)
+  local wrongPin = false
+  local saveDeps = fakeDeps()
+  vault.save(saveDeps, "1234", "{}", function() end)
+  local blob = saveDeps.files["/data/vault.enc"]
+  local deps = fakeDeps({ argon2Out = ARGON2_WRONG })
+  deps.files["/data/vault.enc"] = blob
+  vault.load(deps, "9999", function(_, e)
+    wrongPin = e ~= nil and e.code == "auth_failed"
+  end)
+  t.eq(wrongPin, true)
+end)
+
 t.test("keySplit halves the derived key and rejects wrong lengths", function()
   local k1, k2 = vault.keySplit(DERIVED_OK)
   t.eq(k1, string.sub(DERIVED_OK, 1, 64))
@@ -214,7 +236,7 @@ t.test("openssl argv pulls key material from files with cat, not from argv", fun
   t.eq(vault.buildEncArgv("/pt", "/k1", IV, "/ct"), {
     "sh",
     "-c",
-    'openssl enc -aes-256-cbc -K "$(cat "$2")" -iv "$3" -in "$1" -out "$4"',
+    'umask 077; openssl enc -aes-256-cbc -K "$(cat "$2")" -iv "$3" -in "$1" -out "$4"',
     "sh",
     "/pt",
     "/k1",
@@ -282,6 +304,7 @@ end)
 t.test("save fails closed on rand, derive, encrypt or mac failures", function()
   local cases = {
     { opts = { randExit = 1 }, code = "random_failed", removed = 14 },
+    { opts = { stageOk = false }, code = "write_failed", removed = 14 },
     { opts = { argon2Exit = 1 }, code = "derive_failed", removed = 14 },
     { opts = { argon2Out = "garbage" }, code = "derive_failed", removed = 14 },
     { opts = { encExit = 1 }, code = "encrypt_failed", removed = 14 },

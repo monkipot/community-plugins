@@ -26,6 +26,10 @@ local function fakeDeps(opts)
     removeFile = function(path)
       table.insert(d.calls.removed, path)
     end,
+    stageFiles = function(paths, onDone)
+      table.insert(d.calls.argvs, { "umask", table.concat(paths, " ") })
+      onDone(opts.stageOk ~= false)
+    end,
     runAsync = function(argv, onResult, _timeoutMs)
       table.insert(d.calls.argvs, argv)
       if argv[1] == "chmod" then
@@ -62,7 +66,7 @@ t.test("store argv keeps the seed on a redirected file and the label as a positi
   })
 end)
 
-t.test("store writes a 0600 seed file, runs the script and cleans up", function()
+t.test("store stages a 0600 seed file, runs the script and cleans up", function()
   local deps = fakeDeps()
   local result
   keyring.store(deps, "a1", SEED, "authenticator:GitHub perso", function(e)
@@ -71,9 +75,20 @@ t.test("store writes a 0600 seed file, runs the script and cleans up", function(
   t.eq(result, nil)
   t.eq(#deps.calls.writes, 1)
   t.eq(deps.calls.writes[1].contents, SEED)
-  t.eq(deps.calls.argvs[1], { "chmod", "600", "/data/keyring-seed-a1.tmp" })
-  t.eq(deps.calls.argvs[2][1], "sh")
+  t.eq(deps.calls.argvs[1][1], "umask")
+  t.eq(deps.calls.argvs[2], { "chmod", "600", "/data/keyring-seed-a1.tmp" })
+  t.eq(deps.calls.argvs[3][1], "sh")
   t.eq(deps.calls.removed, { "/data/keyring-seed-a1.tmp" })
+end)
+
+t.test("store fails closed when staging fails", function()
+  local deps = fakeDeps({ stageOk = false })
+  local result
+  keyring.store(deps, "a1", SEED, nil, function(e)
+    result = e
+  end)
+  t.eq(result.code, "write_failed")
+  t.eq(#deps.calls.argvs, 1)
 end)
 
 t.test("store rejects missing dependency, id or seed before side effects", function()
@@ -105,7 +120,7 @@ t.test("store fails closed on write, chmod and keyring errors", function()
     result = e
   end)
   t.eq(result.code, "write_failed")
-  t.eq(#deps.calls.argvs, 0)
+  t.eq(#deps.calls.argvs, 1)
 
   local deps2 = fakeDeps({ chmodExit = 1 })
   local result2
