@@ -39,7 +39,7 @@ local function encodeQueryValue(s: string): string
   return percentEncode(s, "")
 end
 
-function M.normalizeSecret(raw: string)
+local function normalizeSecret(raw: string)
   local cleaned = string.gsub(tostring(raw), "[%s=]", "")
   cleaned = string.upper(cleaned)
   if cleaned == "" then
@@ -68,7 +68,7 @@ local function normalizeAccount(account, opts)
   local secret = nil
   if not (opts and opts.metaOnly) then
     local secretErr
-    secret, secretErr = M.normalizeSecret(tostring(present(account.secret) or ""))
+    secret, secretErr = normalizeSecret(tostring(present(account.secret) or ""))
     if not secret then
       return nil, secretErr
     end
