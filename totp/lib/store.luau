@@ -50,6 +50,14 @@ local function dupKey(row): string
   return string.lower(`{(row.issuer or "")}\n{(row.label or "")}`)
 end
 
+local function copyRow(row)
+  local out = {}
+  for k, v in row do
+    out[k] = v
+  end
+  return out
+end
+
 function M.add(index, row: any)
   for _, existing in index.accounts do
     if existing.id == row.id then
@@ -98,7 +106,7 @@ function M.move(index, id: string, delta: number)
   end
   local next = { schema = index.schema or M.SCHEMA, accounts = {} }
   for _, existing in index.accounts do
-    table.insert(next.accounts, existing)
+    table.insert(next.accounts, copyRow(existing))
   end
   next.accounts[from], next.accounts[to] = next.accounts[to], next.accounts[from]
   for position, existing in next.accounts do
