@@ -249,7 +249,7 @@ local function deriveKeys(deps, p, pin: string, saltHex: string, params, callbac
       callback(nil, err("derive_failed", "derived key has an unexpected length"))
       return
     end
-    callback({ saltHex = saltHex, encHex = key1, macHex = key2 }, nil)
+    callback({ saltHex = saltHex, encHex = key1, macHex = key2, params = params }, nil)
   end, TIMEOUT_MS)
 end
 
@@ -285,7 +285,7 @@ local function seal(deps, p, saltHex: string, ivHex: string, keys: any, payloadT
         callback(err("encrypt_failed", "ciphertext file is missing"))
         return
       end
-      local header = buildHeader(saltHex, ivHex, M.DEFAULT_PARAMS)
+      local header = buildHeader(saltHex, ivHex, keys.params)
       if not deps.writeFile(p.macin, header .. ciphertext) then
         cleanup(deps, p)
         callback(err("write_failed", "failed to write MAC input"))
@@ -366,7 +366,7 @@ function M.saveWithKeys(deps: any, keys: any, payloadText: string, callback: ({ 
     callback(preErr)
     return
   end
-  if type(keys) ~= "table" or type(keys.saltHex) ~= "string" or type(keys.encHex) ~= "string" or type(keys.macHex) ~= "string" then
+  if type(keys) ~= "table" or type(keys.saltHex) ~= "string" or type(keys.encHex) ~= "string" or type(keys.macHex) ~= "string" or type(keys.params) ~= "table" then
     callback(err("vault_locked", "no unlocked vault key material is available"))
     return
   end

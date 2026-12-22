@@ -382,6 +382,25 @@ t.test("load fails before any process on a corrupt or missing vault", function()
   t.eq(result2.code, "vault_missing")
 end)
 
+t.test("saveWithKeys preserves the params the keys were derived with", function()
+  local deps = fakeDeps()
+  local custom = { t = 4, m = 8192, p = 2 }
+  vault.saveWithKeys(deps, { saltHex = SALT, encHex = KEY1_OK, macHex = KEY2_OK, params = custom }, "{}", function(e)
+    t.eq(e, nil)
+  end)
+  local fields = vault.parse(deps.files["/data/vault.enc"])
+  t.eq(fields.params, custom)
+end)
+
+t.test("saveWithKeys rejects incomplete key material", function()
+  local deps = fakeDeps()
+  local result
+  vault.saveWithKeys(deps, { saltHex = SALT, encHex = KEY1_OK }, "{}", function(e)
+    result = e
+  end)
+  t.eq(result.code, "vault_locked")
+end)
+
 t.test("load fails closed when files cannot be written", function()
   local saveDeps = fakeDeps()
   vault.save(saveDeps, "1234", "{}", function() end)
