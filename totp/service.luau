@@ -1,12 +1,12 @@
 --!nonstrict
 
 local state = require("./lib/state.luau")
-local otpauth = require("./lib/otpauth.luau")
 local codegen = require("./lib/codegen.luau")
 local vault = require("./lib/vault.luau")
 local keyring = require("./lib/keyring.luau")
 local store = require("./lib/store.luau")
-local import = require("./lib/import.luau")
+local importSessionMod = require("./lib/import_session.luau")
+local exportSessionMod = require("./lib/export_session.luau")
 
 local TICK_MS = 1000
 local ID_HEX_LEN = 32
@@ -29,11 +29,8 @@ local keyringCache = {}
 local visible = {}
 local lastSteps = {}
 local clipboardJob = nil
-local importState = nil
-local importRunning = false
-local exportFile = nil
-local exportUri = nil
-local cleanupExport = nil
+local importSession = nil
+local exportSession = nil
 
 local function rebuildRowsById()
   rowsById = {}
@@ -78,12 +75,16 @@ local function lock()
     end
     clipboardJob = nil
   end
-  importState = nil
+  if importSession ~= nil then
+    importSession.reset()
+  end
   codegen.invalidate()
   publishLock(nil)
   state.publish(state.CODES, { codes = {} })
   state.publish(state.IMPORT, { cancelled = true })
-  cleanupExport()
+  if exportSession ~= nil then
+    exportSession.cleanup()
+  end
   state.publish(state.EXPORT, { cleared = true })
 end
 
@@ -287,95 +288,45 @@ local function touchAndSchedule(id: string?)
   scheduleClipboardWipe(code)
 end
 
-local function fieldsOf(rows: { any })
-  local out = {}
-  for _, row in rows do
-    table.insert(out, {
-      issuer = row.issuer,
-      label = row.label,
-      type = row.type,
-      algorithm = row.algorithm,
-      digits = row.digits,
-      period = row.period,
-      counter = row.counter,
-    })
+local function applyImportItem(fields, seed, id)
+  local storage = if storageMode == "keyring" then "keyring" else "vault"
+  local row, rowErr = store.makeRow({
+    id = id,
+    type = fields.type,
+    issuer = fields.issuer,
+    label = fields.label,
+    algorithm = fields.algorithm,
+    digits = fields.digits,
+    period = fields.period,
+    counter = fields.counter,
+    createdAt = noctalia.nowMs(),
+  }, storage)
+  if row == nil then
+    noctalia.log(`totp: import rejected a row: {rowErr.message}`)
+    return nil
   end
-  return out
-end
-
-local function processImport(text: string)
-  local result, dispatchErr = import.dispatch(text, noctalia.json.decode)
-  if dispatchErr ~= nil then
-    state.publish(state.IMPORT, { error = dispatchErr.code })
-    return
+  local next, addErr = store.add(index, row)
+  if addErr ~= nil then
+    noctalia.log(`totp: import skipped a duplicate: {addErr.message}`)
+    return nil
   end
-  local normalized = import.normalize(result.candidates)
-  local merged = import.mergeCandidates(normalized.accounts, index.accounts)
-  local rejected = {}
-  for _, item in result.rejected do
-    table.insert(rejected, { reason = item.error.code })
+  index = next
+  rebuildRowsById()
+  if storage == "keyring" then
+    keyringCache[id] = seed
+    keyring.store(keyringDeps, id, seed, `authenticator {row.issuer or ""} {row.label or ""}`, function(e)
+      if e ~= nil then
+        noctalia.log(`totp: keyring store failed: {e.message}`)
+      end
+    end)
+  else
+    seeds[id] = seed
   end
-  for _, item in normalized.rejected do
-    table.insert(rejected, { reason = item.error.code })
-  end
-  local batch = noctalia.nowMs()
-  local items = {}
-  for _, account in merged.fresh do
-    table.insert(items, {
-      seed = account.secret,
-      fields = {
-        type = account.type,
-        issuer = account.issuer,
-        label = account.label,
-        algorithm = account.algorithm,
-        digits = account.digits,
-        period = account.period,
-        counter = account.counter,
-      },
-    })
-  end
-  importState = { batch = batch, items = items }
-  state.publish(state.IMPORT, {
-    batch = batch,
-    source = result.source,
-    accounts = fieldsOf(merged.fresh),
-    duplicates = fieldsOf(merged.duplicates),
-    rejected = rejected,
-  })
-end
-
-local function startImport(file: any)
-  if not unlocked then
-    noctalia.log("totp: import ignored while locked")
-    return
-  end
-  if type(file) ~= "string" then
-    return
-  end
-  local dir = noctalia.pluginDataDir()
-  if type(dir) ~= "string" or string.sub(file, 1, #dir + 1) ~= dir .. "/" then
-    noctalia.log("totp: import file outside the data dir rejected")
-    return
-  end
-  local base = string.match(file, "[^/]+$")
-  if base == nil or string.match(base, "^import%-%d+%.tmp$") == nil then
-    noctalia.log("totp: import file name rejected")
-    return
-  end
-  noctalia.runAsync({ "chmod", "600", file }, function(result)
-    local text = noctalia.readFile(file)
-    noctalia.removeFile(file)
-    if result ~= nil and not result.timedOut and result.exitCode == 0 and text ~= nil then
-      processImport(text)
-    else
-      noctalia.log("totp: import file could not be read")
-    end
-  end, 2000)
+  return id
 end
 
 local function finalizeImport(batch: number, newIds: { string })
-  importState = nil
-  importRunning = false
+  importSession.reset()
   rebuildRowsById()
   for _, id in newIds do
     visible[id] = true
@@ -393,160 +344,115 @@ local function finalizeImport(batch: number, newIds: { string })
   state.publish(state.IMPORT, { batch = batch, done = true })
 end
 
-local function applyImport(items: { any }, ids: { string }, batch: number)
-  local newIds = {}
-  for pos, item in items do
-    local id = ids[pos]
-    local storage = if storageMode == "keyring" then "keyring" else "vault"
-    local row, rowErr = store.makeRow({
-      id = id,
-      type = item.fields.type,
-      issuer = item.fields.issuer,
-      label = item.fields.label,
-      algorithm = item.fields.algorithm,
-      digits = item.fields.digits,
-      period = item.fields.period,
-      counter = item.fields.counter,
-      createdAt = noctalia.nowMs(),
-    }, storage)
-    if row == nil then
-      noctalia.log(`totp: import rejected a row: {rowErr.message}`)
-    else
-      local next, addErr = store.add(index, row)
-      if addErr ~= nil then
-        noctalia.log(`totp: import skipped a duplicate: {addErr.message}`)
-      else
-        index = next
-        table.insert(newIds, id)
-        if storage == "keyring" then
-          keyringCache[id] = item.seed
-          keyring.store(keyringDeps, id, item.seed, `authenticator {row.issuer or ""} {row.label or ""}`, function(e)
-            if e ~= nil then
-              noctalia.log(`totp: keyring store failed: {e.message}`)
-            end
-          end)
-        else
-          seeds[id] = item.seed
-        end
+importSession = importSessionMod.new({
+  unlocked = function()
+    return unlocked
+  end,
+  dataDir = function()
+    return noctalia.pluginDataDir()
+  end,
+  readFile = function(path)
+    return noctalia.readFile(path)
+  end,
+  removeFile = function(path)
+    pcall(noctalia.removeFile, path)
+  end,
+  runAsync = function(argv, onResult, timeoutMs)
+    noctalia.runAsync(argv, onResult, timeoutMs)
+  end,
+  nowMs = function()
+    return noctalia.nowMs()
+  end,
+  log = function(message)
+    noctalia.log(message)
+  end,
+  jsonDecode = function(text)
+    return noctalia.json.decode(text)
+  end,
+  indexRows = function()
+    return index.accounts
+  end,
+  fieldsOf = function(rows)
+    local out = {}
+    for _, row in rows do
+      table.insert(out, {
+        issuer = row.issuer,
+        label = row.label,
+        type = row.type,
+        algorithm = row.algorithm,
+        digits = row.digits,
+        period = row.period,
+        counter = row.counter,
+      })
+    end
+    return out
+  end,
+  applyItem = function(fields, seed, id)
+    return applyImportItem(fields, seed, id)
+  end,
+  finalize = function(batch, newIds)
+    finalizeImport(batch, newIds)
+  end,
+  publish = function(snapshot)
+    state.publish(state.IMPORT, snapshot)
+  end,
+})
+
+exportSession = exportSessionMod.new({
+  unlocked = function()
+    return unlocked
+  end,
+  getRow = function(id)
+    return rowsById[id]
+  end,
+  getSeed = function(id)
+    return seeds[id] or keyringCache[id]
+  end,
+  lookupSeed = function(id, callback)
+    keyring.lookup(keyringDeps, id, function(looked)
+      if looked ~= nil then
+        keyringCache[id] = looked
       end
+      callback(looked)
+    end)
+  end,
+  dataDir = function()
+    return noctalia.pluginDataDir()
+  end,
+  stageFiles = function(paths, onDone)
+    local argv = { "sh", "-c", 'umask 077; for p in "$@"; do : > "$p"; done', "sh" }
+    for _, p in paths do
+      table.insert(argv, p)
     end
-  end
-  finalizeImport(batch, newIds)
-end
-
-cleanupExport = function()
-  if exportFile ~= nil then
-    noctalia.removeFile(exportFile)
-    exportFile = nil
-  end
-  exportUri = nil
-end
-
-local function buildExportUri(row, seed)
-  return otpauth.serialize({
-    type = row.type,
-    issuer = row.issuer,
-    label = row.label,
-    secret = seed,
-    algorithm = row.algorithm,
-    digits = row.digits,
-    period = row.period,
-    counter = row.counter,
-  })
-end
-
-local function exportCopy()
-  if exportUri == nil then
-    return
-  end
-  noctalia.copyToClipboard(exportUri, "text/plain")
-  noctalia.osd.show("clipboard", "otpauth://…")
-  scheduleClipboardWipe(exportUri)
-end
-
-local function exportClose()
-  cleanupExport()
-  state.publish(state.EXPORT, { cleared = true })
-end
-
-local function startExport(id: string?)
-  if not unlocked then
-    noctalia.log("totp: export ignored while locked")
-    return
-  end
-  if id == nil or rowsById[id] == nil then
-    return
-  end
-  local row = rowsById[id]
-  local seed = seeds[id] or keyringCache[id]
-  if seed == nil then
-    if storageMode == "keyring" then
-      keyring.lookup(keyringDeps, id, function(looked)
-        if looked ~= nil then
-          keyringCache[id] = looked
-          startExport(id)
-        else
-          noctalia.log("totp: export could not read the keyring")
-        end
-      end)
-    end
-    return
-  end
-  cleanupExport()
-  local uri, uriErr = buildExportUri(row, seed)
-  if uri == nil then
-    noctalia.log(`totp: export serialization failed: {uriErr.message}`)
-    return
-  end
-  local dir = noctalia.pluginDataDir()
-  if type(dir) ~= "string" then
-    return
-  end
-  local dataPath = `{dir}/export-data-{id}.tmp`
-  local pngPath = `{dir}/export-{id}.png`
-  noctalia.runAsync({
-    "sh",
-    "-c",
-    'umask 077; for p in "$@"; do : > "$p"; done',
-    "sh",
-    dataPath,
-    pngPath,
-  }, function(stageResult)
-    if stageResult == nil or stageResult.timedOut or stageResult.exitCode ~= 0 then
-      noctalia.log("totp: export could not stage the files")
-      return
-    end
-    if not noctalia.writeFile(dataPath, uri) then
-      noctalia.removeFile(dataPath)
-      noctalia.log("totp: export could not stage the URI file")
-      return
-    end
-    exportUri = uri
-    local launched = noctalia.runAsync({
-      "sh",
-      "-c",
-      'chmod 600 "$1" && qrencode -o "$2" -s 8 -m 2 < "$1" && chmod 600 "$2"',
-      "sh",
-      dataPath,
-      pngPath,
-    }, function(result)
-      noctalia.removeFile(dataPath)
-      if result == nil or result.timedOut or result.exitCode ~= 0 then
-        cleanupExport()
-        noctalia.log("totp: qrencode failed")
-        return
-      end
-      exportFile = pngPath
-      state.publish(state.EXPORT, { id = id, file = pngPath })
-    end, 5000)
-    if launched == false then
-      noctalia.removeFile(dataPath)
-      cleanupExport()
-      noctalia.log("totp: could not launch qrencode")
-    end
-  end, 2000)
-end
-
+    noctalia.runAsync(argv, function(result)
+      onDone(result ~= nil and not result.timedOut and result.exitCode == 0)
+    end, 2000)
+  end,
+  writeFile = function(path, contents)
+    return noctalia.writeFile(path, contents)
+  end,
+  removeFile = function(path)
+    pcall(noctalia.removeFile, path)
+  end,
+  runAsync = function(argv, onResult, timeoutMs)
+    noctalia.runAsync(argv, onResult, timeoutMs)
+  end,
+  log = function(message)
+    noctalia.log(message)
+  end,
+  copyToClipboard = function(text)
+    noctalia.copyToClipboard(text, "text/plain")
+  end,
+  osd = function(icon, value)
+    noctalia.osd.show(icon, value)
+  end,
+  scheduleWipe = function(value)
+    scheduleClipboardWipe(value)
+  end,
+  publish = function(snapshot)
+    state.publish(state.EXPORT, snapshot)
+  end,
+})
 local function onCommand(command)
   if type(command) ~= "table" then
     return
@@ -557,38 +463,17 @@ local function onCommand(command)
   elseif action == "lock" then
     lock()
   elseif action == "import" then
-    startImport(command.file)
+    importSession.stage(command.file)
   elseif action == "export" then
-    startExport(command.id)
+    exportSession.start(command.id)
   elseif action == "export_copy" then
-    exportCopy()
+    exportSession.copy()
   elseif action == "export_close" then
-    exportClose()
+    exportSession.close()
   elseif action == "import_confirm" then
-    if importState ~= nil and not importRunning and command.batch == importState.batch then
-      importRunning = true
-      local count = #importState.items
-      if count == 0 then
-        finalizeImport(importState.batch, {})
-        return
-      end
-      noctalia.runAsync({ "openssl", "rand", "-hex", tostring(16 * count) }, function(result)
-        local hex = string.match(result.stdout or "", "(%x+)%s*$")
-        if hex == nil or #hex ~= 32 * count then
-          importRunning = false
-          noctalia.log("totp: import id generation failed")
-          return
-        end
-        local ids = {}
-        for i = 0, count - 1 do
-          table.insert(ids, string.sub(hex, i * 32 + 1, i * 32 + 32))
-        end
-        applyImport(importState.items, ids, importState.batch)
-      end, 2000)
-    end
+SQ    importSession.confirm(command.batch)
   elseif action == "import_cancel" then
-    importState = nil
-    state.publish(state.IMPORT, { batch = command.batch, cancelled = true })
+    importSession.cancel(command.batch)
   elseif action == "panel" then
     if command.open then
       publishIndex()
