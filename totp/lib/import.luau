@@ -6,6 +6,7 @@ local aegis = require("./importers/aegis.luau")
 local twofas = require("./importers/2fas.luau")
 local andotp = require("./importers/andotp.luau")
 local bitwarden = require("./importers/bitwarden.luau")
+local protonpass = require("./importers/protonpass.luau")
 local err = require("./errors.luau")
 
 local M = {}
@@ -15,6 +16,7 @@ local JSON_SOURCES = {
   { name = "2fas", module = twofas },
   { name = "andotp", module = andotp },
   { name = "bitwarden", module = bitwarden },
+  { name = "protonpass", module = protonpass },
 }
 
 local function trim(s: string): string

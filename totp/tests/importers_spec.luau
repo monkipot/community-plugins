@@ -5,6 +5,7 @@ local aegis = require("../lib/importers/aegis")
 local twofas = require("../lib/importers/2fas")
 local andotp = require("../lib/importers/andotp")
 local bitwarden = require("../lib/importers/bitwarden")
+local protonpass = require("../lib/importers/protonpass")
 
 local AEGIS = {
   version = 1,
@@ -129,6 +130,55 @@ end)
 t.test("bitwarden rejects password-protected exports with a clear error", function()
   local _, e = bitwarden.parse({ encrypted = true, items = {} })
   t.eq(e.code, "encrypted_export")
+end)
+
+local PROTONPASS = {
+  encrypted = false,
+  format = "clear",
+  vaults = {
+    v1 = {
+      name = "Personal",
+      items = {
+        i1 = { name = "GitHub", username = "alice", totp = "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub" },
+        i2 = { name = "ACME", username = "bob", totp = "GEZDGNBVGY3TQOJQ" },
+        i3 = { name = "no totp", username = "x" },
+      },
+    },
+    v2 = {
+      name = "Work",
+      items = { i4 = { name = "Zeta", totp = "JBSWY3DPEHPK3PXP" } },
+    },
+  },
+}
+
+t.test("protonpass walks every vault and handles URI and bare secrets", function()
+  t.eq(protonpass.sniff(PROTONPASS), true)
+  t.eq(protonpass.sniff({ items = {} }), false)
+  local candidates, e = protonpass.parse(PROTONPASS)
+  t.eq(e, nil)
+  t.eq(#candidates, 3)
+  local seen = {}
+  for _, c in candidates do
+    seen[c.issuer] = c
+  end
+  t.eq(seen.GitHub ~= nil, true)
+  t.eq(seen.GitHub.label, "alice")
+  t.eq(seen.GitHub.secret, "JBSWY3DPEHPK3PXP")
+  t.eq(seen.GitHub.digits, 6)
+  t.eq(seen.ACME ~= nil, true)
+  t.eq(seen.ACME.label, "bob")
+  t.eq(seen.ACME.secret, "GEZDGNBVGY3TQOJQ")
+  t.eq(seen.Zeta ~= nil, true)
+  t.eq(seen.Zeta.secret, "JBSWY3DPEHPK3PXP")
+end)
+
+t.test("protonpass accepts array-shaped item lists", function()
+  local candidates, e = protonpass.parse({
+    vaults = { v = { items = { { name = "Solo", totp = "JBSWY3DPEHPK3PXP" } } } },
+  })
+  t.eq(e, nil)
+  t.eq(#candidates, 1)
+  t.eq(candidates[1].issuer, "Solo")
 end)
 
 return {}
