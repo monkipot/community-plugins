@@ -2,6 +2,7 @@
 
 local t = require("./support/t")
 local migration = require("../lib/migration")
+local fixtures = require("./support/fixtures")
 
 local function varint(value: number): string
   local out = {}
@@ -47,33 +48,8 @@ local function payloadBytes(entries: { string }, batchId: number?): string
   return table.concat(out)
 end
 
-local MAP = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-
-local function b64padded(bytes: string): string
-  local out = {}
-  local acc, bits = 0, 0
-  for i = 1, #bytes do
-    acc = acc * 256 + string.byte(bytes, i)
-    bits += 8
-    while bits >= 6 do
-      bits -= 6
-      local value = math.floor(acc / 2 ^ bits) % 64
-      table.insert(out, string.sub(MAP, value + 1, value + 1))
-      acc = acc % 2 ^ bits
-    end
-  end
-  if bits > 0 then
-    local value = math.floor(acc * 2 ^ (6 - bits)) % 64
-    table.insert(out, string.sub(MAP, value + 1, value + 1))
-  end
-  while #out % 4 ~= 0 do
-    table.insert(out, "=")
-  end
-  return table.concat(out)
-end
-
 local function toUri(bytes: string): string
-  local data = string.gsub(string.gsub(string.gsub(b64padded(bytes), "%+", "%%2B"), "/", "%%2F"), "=", "%%3D")
+  local data = string.gsub(string.gsub(string.gsub(fixtures.b64padded(bytes), "%+", "%%2B"), "/", "%%2F"), "=", "%%3D")
   return `otpauth-migration://offline?data={data}`
 end
 

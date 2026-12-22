@@ -4,10 +4,11 @@ local t = require("./support/t")
 local hostLib = require("./support/host")
 local loader = require("./support/loader")
 local sources = require("../_generated/sources")
+local fixtures = require("./support/fixtures")
 
 local INDEX_ROWS = {
-  { id = "a1", type = "TOTP", issuer = "GitHub", label = "perso", algorithm = "SHA1", digits = 6, period = 30, storage = "vault" },
-  { id = "a2", type = "TOTP", issuer = "GitLab", label = "work", algorithm = "SHA256", digits = 8, period = 60, storage = "vault" },
+  fixtures.account({ id = "a1" }),
+  fixtures.account({ id = "a2", issuer = "GitLab", label = "work", algorithm = "SHA256", digits = 8, period = 60 }),
 }
 
 local function startWidget(initialState, config)

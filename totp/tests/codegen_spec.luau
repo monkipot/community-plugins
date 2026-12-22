@@ -3,16 +3,10 @@
 local t = require("./support/t")
 local codegen = require("../lib/codegen")
 
+local fixtures = require("./support/fixtures")
+
 local function makeTotp(overrides)
-  local account = {
-    type = "TOTP",
-    issuer = "Example",
-    label = "alice",
-    secret = "JBSWY3DPEHPK3PXP",
-    algorithm = "SHA1",
-    digits = 6,
-    period = 30,
-  }
+  local account = fixtures.account({ issuer = "Example", label = "alice" })
   for k, v in overrides or {} do
     account[k] = v
   end
@@ -20,15 +14,14 @@ local function makeTotp(overrides)
 end
 
 local function makeHotp(overrides)
-  local account = {
+  local account = fixtures.account({
     type = "HOTP",
     issuer = "Example",
     label = "counter",
     secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
-    algorithm = "SHA1",
-    digits = 6,
     counter = 4,
-  }
+    period = nil,
+  })
   for k, v in overrides or {} do
     account[k] = v
   end

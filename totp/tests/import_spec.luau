@@ -2,6 +2,7 @@
 
 local t = require("./support/t")
 local json = require("./support/json")
+local fixtures = require("./support/fixtures")
 local import = require("../lib/import")
 
 local function varint(value: number): string
@@ -23,27 +24,7 @@ local function intField(field: number, value: number): string
 end
 
 local function b64padded(bytes: string): string
-  local map = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-  local out = {}
-  local acc, bits = 0, 0
-  for i = 1, #bytes do
-    acc = acc * 256 + string.byte(bytes, i)
-    bits += 8
-    while bits >= 6 do
-      bits -= 6
-      local v = math.floor(acc / 2 ^ bits) % 64
-      table.insert(out, string.sub(map, v + 1, v + 1))
-      acc = acc % 2 ^ bits
-    end
-  end
-  if bits > 0 then
-    local v = math.floor(acc * 2 ^ (6 - bits)) % 64
-    table.insert(out, string.sub(map, v + 1, v + 1))
-  end
-  while #out % 4 ~= 0 do
-    table.insert(out, "=")
-  end
-  return table.concat(out)
+  return fixtures.b64padded(bytes)
 end
 
 local function migrationUri(secrets: { string }): string

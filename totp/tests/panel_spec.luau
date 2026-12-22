@@ -1,13 +1,15 @@
 --!nonstrict
 
 local t = require("./support/t")
-local json = require("./support/json")
 local hostLib = require("./support/host")
+local fixtures = require("./support/fixtures")
 local loader = require("./support/loader")
 local sources = require("../_generated/sources")
 
-local INDEX_JSON = '{"schema":1,"accounts":[{"id":"a1","type":"totp","issuer":"GitHub","label":"perso","algorithm":"sha1","digits":6,"period":30,"storage":"vault"},{"id":"a2","type":"totp","issuer":"GitLab","label":"work","algorithm":"sha256","digits":8,"period":60,"storage":"vault"}]}'
-local INDEX_ROWS = json.decode(INDEX_JSON).accounts
+local INDEX_ROWS = {
+  fixtures.account({ id = "a1" }),
+  fixtures.account({ id = "a2", issuer = "GitLab", label = "work", algorithm = "SHA256", digits = 8, period = 60 }),
+}
 
 local function startPanel(config)
   local host = hostLib.new()

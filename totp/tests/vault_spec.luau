@@ -2,59 +2,15 @@
 
 local t = require("./support/t")
 local vault = require("../lib/vault")
+local fixtures = require("./support/fixtures")
 
 local SALT = string.rep("ab", 16)
 local IV = string.rep("cd", 16)
 local TAG = string.rep("0f", 32)
 
-local function b64encode(bytes: string): string
-  local map = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-  local out = {}
-  local acc, bits = 0, 0
-  for i = 1, #bytes do
-    acc = acc * 256 + string.byte(bytes, i)
-    bits += 8
-    while bits >= 6 do
-      bits -= 6
-      local value = math.floor(acc / 2 ^ bits) % 64
-      table.insert(out, string.sub(map, value + 1, value + 1))
-      acc = acc % 2 ^ bits
-    end
-  end
-  if bits > 0 then
-    local value = math.floor(acc * 2 ^ (6 - bits)) % 64
-    table.insert(out, string.sub(map, value + 1, value + 1))
-  end
-  return table.concat(out)
-end
-
-local function hexOf(bytes: string): string
-  local out = {}
-  for i = 1, #bytes do
-    table.insert(out, string.format("%02x", string.byte(bytes, i)))
-  end
-  return table.concat(out)
-end
-
-local DERIVED_OK = hexOf((function()
-  local parts = {}
-  for i = 0, 63 do
-    table.insert(parts, string.char(i))
-  end
-  return table.concat(parts)
-end)())
-
-local DERIVED_WRONG = hexOf(string.rep("\254", 64))
-
-local ARGON2_OK = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$" .. b64encode((function()
-  local parts = {}
-  for i = 0, 63 do
-    table.insert(parts, string.char(i))
-  end
-  return table.concat(parts)
-end)())
-
-local ARGON2_WRONG = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$" .. b64encode(string.rep("\254", 64))
+local DERIVED_OK = fixtures.hexOf(fixtures.seqBytes(64))
+local ARGON2_OK = fixtures.argon2Line(fixtures.seqBytes(64))
+local ARGON2_WRONG = fixtures.argon2Line(fixtures.bytes(64, 0xfe))
 
 local KEY1_OK = string.sub(DERIVED_OK, 1, 64)
 local KEY2_OK = string.sub(DERIVED_OK, 65, 128)

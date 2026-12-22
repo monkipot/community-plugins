@@ -179,7 +179,7 @@ t.test("move swaps neighbors and renumbers the manual order", function()
   local same, found2 = store.move(moved, "a3", -1)
   t.eq(found2, true)
   t.eq(same.accounts[1].id, "a3")
-  local unchanged, found3 = store.move(i3, "zz", 1)
+  local _, found3 = store.move(i3, "zz", 1)
   t.eq(found3, false)
 end)
 
