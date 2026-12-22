@@ -32,6 +32,11 @@ local lastSteps = {}
 local clipboardJob = nil
 local importSession = nil
 local exportSession = nil
+local indexLoaded = false
+local savingVault = false
+local vaultSavePending = false
+local savingIndex = false
+local indexSavePending = false
 
 local function rebuildRowsById()
   rowsById = {}
@@ -130,9 +135,44 @@ local function generateVisible()
 end
 
 local function persistVault()
+  if not unlocked or vaultKeys == nil then
+    vaultSavePending = false
+    return
+  end
+  if savingVault then
+    vaultSavePending = true
+    return
+  end
+  savingVault = true
   vault.saveWithKeys(vaultDeps, vaultKeys, noctalia.json.encode(seeds), function(e)
+    savingVault = false
     if e ~= nil then
       noctalia.log(`totp: vault save failed: {e.message}`)
+    end
+    if vaultSavePending then
+      vaultSavePending = false
+      persistVault()
+    end
+  end)
+end
+
+local function persistIndex()
+  if not indexLoaded then
+    return
+  end
+  if savingIndex then
+    indexSavePending = true
+    return
+  end
+  savingIndex = true
+  store.save(storeDeps, index, function(e)
+    savingIndex = false
+    if e ~= nil then
+      noctalia.log(`totp: index save failed: {e.message}`)
+    end
+    if indexSavePending then
+      indexSavePending = false
+      persistIndex()
     end
   end)
 end
@@ -144,7 +184,10 @@ local function unlock(pin: string?)
     generateVisible()
     return
   end
-  vault.load(vaultDeps, pin, function(payload, e, keys)
+  vault.load(vaultDeps, pin, function(payload, e, keys, recovered)
+    if e == nil and recovered then
+      noctalia.log("totp: vault.enc was unreadable, recovered from vault.enc.bak")
+    end
     if e ~= nil then
       if e.code == "vault_missing" then
         vault.save(vaultDeps, pin, "{}", function(saveErr, savedKeys)
@@ -228,11 +271,7 @@ local function addAccount(command)
       seeds[id] = seed
       persistVault()
     end
-    store.save(storeDeps, index, function(e)
-      if e ~= nil then
-        noctalia.log(`totp: index save failed: {e.message}`)
-      end
-    end)
+    persistIndex()
     publishIndex()
     visible[id] = true
     lastSteps[id] = nil
@@ -261,11 +300,7 @@ local function removeAccount(id: string?)
     seeds[id] = nil
     persistVault()
   end
-  store.save(storeDeps, index, function(e)
-    if e ~= nil then
-      noctalia.log(`totp: index save failed: {e.message}`)
-    end
-  end)
+  persistIndex()
   publishIndex()
   publishCodes()
 end
@@ -280,11 +315,7 @@ local function moveAccount(id: string?, delta: any)
   end
   index = next
   rebuildRowsById()
-  store.save(storeDeps, index, function(e)
-    if e ~= nil then
-      noctalia.log(`totp: index save failed: {e.message}`)
-    end
-  end)
+  persistIndex()
   publishIndex()
 end
 
@@ -307,7 +338,7 @@ local function touchAndSchedule(id: string?)
     return
   end
   row.lastUsedAt = noctalia.nowMs()
-  store.save(storeDeps, index, function() end)
+  persistIndex()
   scheduleClipboardWipe(code)
 end
 
@@ -355,11 +386,7 @@ local function finalizeImport(batch: number, newIds: { string })
     visible[id] = true
     lastSteps[id] = nil
   end
-  store.save(storeDeps, index, function(e)
-    if e ~= nil then
-      noctalia.log(`totp: index save failed: {e.message}`)
-    end
-  end)
+  persistIndex()
   persistVault()
   publishIndex()
   generateVisible()
@@ -523,7 +550,7 @@ end
 
 
 
-local TEMP_PREFIXES = { "totp-seed-", "keyring-seed-", "vault-", "export-" }
+local TEMP_PREFIXES = { "totp-seed-", "keyring-seed-", "vault-", "export-", "accounts-new" }
 
 local function sweepTempFiles()
   local dir = noctalia.pluginDataDir()
@@ -596,6 +623,7 @@ store.load(storeDeps, function(loaded, e, dropped)
     noctalia.log(`totp: index load failed: {e.message}`)
   else
     index = loaded
+    indexLoaded = true
   end
   rebuildRowsById()
   if type(dropped) == "number" and dropped > 0 then

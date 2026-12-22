@@ -186,13 +186,18 @@ function M.save(deps: any, index: any, callback: ({ code: string, message: strin
     return
   end
   local path = `{dir}/{M.INDEX_FILE}`
-  if not deps.writeFile(path, text) then
-    callback(err("write_failed", "failed to write accounts.json"))
+  local staged = `{dir}/accounts-new.tmp`
+  if not deps.writeFile(staged, text) then
+    callback(err("write_failed", "failed to write the index staging file"))
     return
   end
-  deps.runAsync({ "chmod", "600", path }, function(result)
+  deps.runAsync({ "chmod", "600", staged }, function(result)
     if result == nil or result.timedOut or result.exitCode ~= 0 then
-      callback(err("write_failed", "failed to restrict accounts.json permissions"))
+      callback(err("write_failed", "failed to restrict the index staging file permissions"))
+      return
+    end
+    if not (deps.rename(staged, path)) then
+      callback(err("write_failed", "failed to install the index file"))
       return
     end
     callback(nil)
@@ -209,6 +214,9 @@ function M.noctaliaDeps()
     end,
     writeFile = function(path: string, contents: string)
       return noctalia.writeFile(path, contents)
+    end,
+    rename = function(from: string, to: string)
+      return (noctalia.renameFile(from, to))
     end,
     runAsync = function(argv: { string }, onResult: (any) -> (), timeoutMs: number?)
       noctalia.runAsync(argv, onResult, timeoutMs)

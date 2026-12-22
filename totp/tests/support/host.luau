@@ -23,6 +23,8 @@ function M.new()
     commands = {} :: { [string]: boolean },
     clipboard = nil :: string?,
     clipboardHistory = {} :: { string? },
+    writeFailures = {} :: { [string]: boolean },
+    renames = {} :: { any },
     logs = {} :: { string },
     idleWatches = {} :: { { seconds: number, callback: (boolean) -> () } },
     osdShown = {} :: { any },
@@ -69,8 +71,20 @@ function M.new()
       return host.files[p]
     end,
     writeFile = function(p, content)
+      if host.writeFailures[p] then
+        return false
+      end
       host.files[p] = content
       return true
+    end,
+    renameFile = function(from, to)
+      table.insert(host.renames, { from = from, to = to })
+      if host.files[from] == nil then
+        return false, "no such file"
+      end
+      host.files[to] = host.files[from]
+      host.files[from] = nil
+      return true, nil
     end,
     removeFile = function(p)
       host.files[p] = nil

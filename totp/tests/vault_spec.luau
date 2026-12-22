@@ -23,7 +23,7 @@ local function fakeDeps(opts)
   local randCount = 0
   d = {
     files = {},
-    calls = { writes = {}, removed = {}, argvs = {} },
+    calls = { writes = {}, removed = {}, argvs = {}, renames = {} },
     commandExists = function()
       return opts.commandExists ~= false
     end,
@@ -34,6 +34,9 @@ local function fakeDeps(opts)
       return "/data"
     end,
     writeFile = function(path, contents)
+      if opts.failWritePath == path then
+        return false
+      end
       table.insert(d.calls.writes, { path = path, contents = contents })
       d.files[path] = contents
       return opts.writeOk ~= false
@@ -44,6 +47,15 @@ local function fakeDeps(opts)
     removeFile = function(path)
       table.insert(d.calls.removed, path)
       d.files[path] = nil
+    end,
+    rename = function(from, to)
+      table.insert(d.calls.renames, { from = from, to = to })
+      if d.files[from] == nil then
+        return false
+      end
+      d.files[to] = d.files[from]
+      d.files[from] = nil
+      return true
     end,
     stageFiles = function(paths, onDone)
       onDone(opts.stageOk ~= false)
@@ -221,7 +233,7 @@ end)
 
 -- ── save ──
 
-t.test("save assembles header, ciphertext and tag, and cleans up", function()
+t.test("save assembles header, ciphertext and tag, installs through renames, and cleans up", function()
   local deps = fakeDeps()
   local result
   vault.save(deps, "1234", '{"a":"JBSWY3DPEHPK3PXP"}', function(e)
@@ -232,6 +244,10 @@ t.test("save assembles header, ciphertext and tag, and cleans up", function()
   local blob = deps.files["/data/vault.enc"]
   t.eq(blob, header .. CIPHERTEXT .. KEY2_OK)
   t.eq(vault.parse(blob).ciphertext, CIPHERTEXT)
+  t.eq(deps.calls.renames, {
+    { from = "/data/vault.enc", to = "/data/vault.enc.bak" },
+    { from = "/data/vault-new.tmp", to = "/data/vault.enc" },
+  })
   local removed = {}
   for _, path in deps.calls.removed do
     table.insert(removed, path)
@@ -266,6 +282,7 @@ t.test("save fails closed on rand, derive, encrypt or mac failures", function()
     { opts = { encExit = 1 }, code = "encrypt_failed", removed = 14 },
     { opts = { macOut = "zz\n" }, code = "mac_failed", removed = 14 },
     { opts = { writeOk = false }, code = "write_failed", removed = 14 },
+    { opts = { failWritePath = "/data/vault-new.tmp" }, code = "write_failed", removed = 14 },
   }
   for _, case in cases do
     local deps = fakeDeps(case.opts)
@@ -276,7 +293,21 @@ t.test("save fails closed on rand, derive, encrypt or mac failures", function()
     t.eq(result.code, case.code)
     t.eq(#deps.calls.removed, case.removed)
     t.eq(deps.files["/data/vault.enc"], nil)
+    t.eq(#deps.calls.renames, 0)
   end
+end)
+
+t.test("save keeps the previous generation in the backup file", function()
+  local deps = fakeDeps()
+  vault.save(deps, "1234", '{"a":"JBSWY3DPEHPK3PXP"}', function() end)
+  local first = deps.files["/data/vault.enc"]
+  vault.save(deps, "1234", '{"b":"GEZDGNBVGY3TQOJQ"}', function(e)
+    t.eq(e, nil)
+  end)
+  t.eq(deps.files["/data/vault.enc.bak"], first)
+  t.eq(deps.files["/data/vault.enc"] ~= first, true)
+  t.eq(vault.parse(deps.files["/data/vault.enc"]).ciphertext, CIPHERTEXT)
+  t.eq(#deps.calls.renames, 4)
 end)
 
 -- ── load ──
@@ -336,6 +367,65 @@ t.test("load fails before any process on a corrupt or missing vault", function()
     result2 = e
   end)
   t.eq(result2.code, "vault_missing")
+end)
+
+t.test("load falls back to the backup generation of an unreadable vault", function()
+  local saveDeps = fakeDeps()
+  vault.save(saveDeps, "1234", '{"a":"JBSWY3DPEHPK3PXP"}', function() end)
+  local blob = saveDeps.files["/data/vault.enc"]
+
+  local deps = fakeDeps()
+  deps.files["/data/vault.enc"] = "GARBAGE"
+  deps.files["/data/vault.enc.bak"] = blob
+  local result
+  vault.load(deps, "1234", function(payload, e, keys, recovered)
+    result = { payload = payload, err = e, recovered = recovered }
+  end)
+  t.eq(result.err, nil)
+  t.eq(result.payload, '{"a":"JBSWY3DPEHPK3PXP"}')
+  t.eq(result.recovered, true)
+  local argon2Runs = 0
+  for _, argv in deps.calls.argvs do
+    if argv[1] == "sh" and string.find(argv[3], "argon2", 1, true) then
+      argon2Runs += 1
+    end
+  end
+  t.eq(argon2Runs, 1)
+end)
+
+t.test("load recovers a missing vault from the backup and reports no backup when fine", function()
+  local saveDeps = fakeDeps()
+  vault.save(saveDeps, "1234", "{}", function() end)
+  local blob = saveDeps.files["/data/vault.enc"]
+
+  local deps = fakeDeps()
+  deps.files["/data/vault.enc.bak"] = blob
+  local result
+  vault.load(deps, "1234", function(payload, e, _keys, recovered)
+    result = { payload = payload, err = e, recovered = recovered }
+  end)
+  t.eq(result.err, nil)
+  t.eq(result.recovered, true)
+
+  local deps2 = fakeDeps()
+  deps2.files["/data/vault.enc"] = blob
+  deps2.files["/data/vault.enc.bak"] = "JUNK"
+  local result2
+  vault.load(deps2, "1234", function(payload, e, _keys, recovered)
+    result2 = { payload = payload, err = e, recovered = recovered }
+  end)
+  t.eq(result2.err, nil)
+  t.eq(result2.recovered, false)
+  t.eq(deps2.files["/data/vault.enc.bak"], "JUNK")
+
+  local deps3 = fakeDeps()
+  deps3.files["/data/vault.enc"] = "GARBAGE"
+  deps3.files["/data/vault.enc.bak"] = "ALSO-GARBAGE"
+  local result3
+  vault.load(deps3, "1234", function(_, e)
+    result3 = e
+  end)
+  t.eq(result3.code, "invalid_format")
 end)
 
 t.test("saveWithKeys preserves the params the keys were derived with", function()

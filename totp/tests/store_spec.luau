@@ -44,7 +44,7 @@ local function fakeDeps(opts)
   local d
   d = {
     files = {},
-    calls = { writes = {}, removed = {}, argvs = {} },
+    calls = { writes = {}, removed = {}, argvs = {}, renames = {} },
     dataDir = function()
       if opts.noDataDir then
         return nil
@@ -58,6 +58,15 @@ local function fakeDeps(opts)
       table.insert(d.calls.writes, { path = path, contents = contents })
       d.files[path] = contents
       return opts.writeOk ~= false
+    end,
+    rename = function(from, to)
+      table.insert(d.calls.renames, { from = from, to = to })
+      if d.files[from] == nil then
+        return false
+      end
+      d.files[to] = d.files[from]
+      d.files[from] = nil
+      return true
     end,
     removeFile = function(path)
       table.insert(d.calls.removed, path)
@@ -296,15 +305,17 @@ t.test("load rejects corrupt JSON, bad structure and future schemas", function()
   t.eq(result3.code, "unsupported_schema")
 end)
 
-t.test("save encodes, writes and secures the index", function()
+t.test("save installs the index through a staging file and a rename", function()
   local deps = fakeDeps()
   local result
   store.save(deps, store.empty(), function(e)
     result = e
   end)
   t.eq(result, nil)
+  t.eq(deps.files["/data/accounts-new.tmp"], nil)
   t.eq(deps.files["/data/accounts.json"], FIXTURE_ENCODED)
-  t.eq(deps.calls.argvs[1], { "chmod", "600", "/data/accounts.json" })
+  t.eq(deps.calls.argvs[1], { "chmod", "600", "/data/accounts-new.tmp" })
+  t.eq(deps.calls.renames, { { from = "/data/accounts-new.tmp", to = "/data/accounts.json" } })
 end)
 
 t.test("save fails closed on encode, write and chmod errors", function()
@@ -321,13 +332,18 @@ t.test("save fails closed on encode, write and chmod errors", function()
     result2 = e
   end)
   t.eq(result2.code, "write_failed")
+  t.eq(deps2.files["/data/accounts.json"], nil)
+  t.eq(#deps2.calls.renames, 0)
 
   local deps3 = fakeDeps({ chmodExit = 1 })
+  deps3.files["/data/accounts.json"] = "PREVIOUS"
   local result3
   store.save(deps3, store.empty(), function(e)
     result3 = e
   end)
   t.eq(result3.code, "write_failed")
+  t.eq(deps3.files["/data/accounts.json"], "PREVIOUS")
+  t.eq(#deps3.calls.renames, 0)
 end)
 
 return {}

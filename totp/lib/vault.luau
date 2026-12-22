@@ -186,6 +186,8 @@ local function paths(dir: string)
     cipher = dir .. "/vault-ct.tmp",
     out = dir .. "/vault-decrypted.tmp",
     vault = dir .. "/vault.enc",
+    backup = dir .. "/vault.enc.bak",
+    new = dir .. "/vault-new.tmp",
   }
 end
 
@@ -303,14 +305,23 @@ local function seal(deps, p, saltHex: string, ivHex: string, keys: any, payloadT
             callback(err("mac_failed", "HMAC computation failed"))
             return
           end
-          if not deps.writeFile(p.vault, header .. ciphertext .. tag) then
+          if not deps.writeFile(p.new, header .. ciphertext .. tag) then
             cleanup(deps, p)
             callback(err("write_failed", "failed to write the vault file"))
             return
           end
-          secure(deps, { p.vault }, function(secureErr3)
+          secure(deps, { p.new }, function(secureErr3)
             cleanup(deps, p)
-            callback(secureErr3)
+            if secureErr3 then
+              callback(secureErr3)
+              return
+            end
+            deps.rename(p.vault, p.backup)
+            if not deps.rename(p.new, p.vault) then
+              callback(err("write_failed", "failed to install the vault file"))
+              return
+            end
+            callback(nil)
           end)
         end, TIMEOUT_MS)
       end)
@@ -323,7 +334,8 @@ function M.exists(deps: any): boolean
   if dir == nil or dir == "" then
     return false
   end
-  return deps.readFile(paths(dir).vault) ~= nil
+  local p = paths(dir)
+  return deps.readFile(p.vault) ~= nil or deps.readFile(p.backup) ~= nil
 end
 
 function M.save(
@@ -339,7 +351,7 @@ function M.save(
   end
   local p = paths(dir)
   cleanup(deps, p)
-  stageFiles(deps, { p.pin, p.plain, p.key1, p.key2, p.macin, p.cipher }, function(stageErr)
+  stageFiles(deps, { p.pin, p.plain, p.key1, p.key2, p.macin, p.cipher, p.new }, function(stageErr)
     if stageErr ~= nil then
       cleanup(deps, p)
       callback(stageErr)
@@ -384,7 +396,7 @@ function M.saveWithKeys(deps: any, keys: any, payloadText: string, callback: ({ 
   end
   local p = paths(dir)
   cleanup(deps, p)
-  stageFiles(deps, { p.plain, p.key1, p.key2, p.macin, p.cipher }, function(stageErr)
+  stageFiles(deps, { p.plain, p.key1, p.key2, p.macin, p.cipher, p.new }, function(stageErr)
     if stageErr ~= nil then
       cleanup(deps, p)
       callback(stageErr)
@@ -401,10 +413,90 @@ function M.saveWithKeys(deps: any, keys: any, payloadText: string, callback: ({ 
   end)
 end
 
+local function loadFromBlob(
+  deps: any,
+  p: any,
+  pin: string,
+  blob: string,
+  recovered: boolean,
+  callback: (string?, { code: string, message: string }?, any?, boolean?) -> ()
+)
+  local vault, parseErr = M.parse(blob)
+  if vault == nil then
+    callback(nil, parseErr, nil, recovered)
+    return
+  end
+  stageFiles(deps, { p.pin, p.key1, p.key2, p.cipher, p.macin, p.out }, function(stageErr)
+    if stageErr ~= nil then
+      cleanup(deps, p)
+      callback(nil, stageErr, nil, recovered)
+      return
+    end
+  deriveKeys(deps, p, pin, vault.saltHex, vault.params, function(keys, deriveErr)
+    if deriveErr then
+      cleanup(deps, p)
+      callback(nil, deriveErr, nil, recovered)
+      return
+    end
+    if not deps.writeFile(p.key1, keys.encHex) or not deps.writeFile(p.key2, keys.macHex) then
+      cleanup(deps, p)
+      callback(nil, err("write_failed", "failed to write key files"), nil, recovered)
+      return
+    end
+    if not deps.writeFile(p.cipher, vault.ciphertext) then
+      cleanup(deps, p)
+      callback(nil, err("write_failed", "failed to write the ciphertext file"), nil, recovered)
+      return
+    end
+    if not deps.writeFile(p.macin, string.sub(blob, 1, HEADER_LEN) .. vault.ciphertext) then
+      cleanup(deps, p)
+      callback(nil, err("write_failed", "failed to write MAC input"), nil, recovered)
+      return
+    end
+    secure(deps, { p.pin, p.key1, p.key2, p.cipher, p.macin }, function(secureErr)
+      if secureErr then
+        cleanup(deps, p)
+        callback(nil, secureErr, nil, recovered)
+        return
+      end
+      deps.runAsync(M.buildMacArgv(p.macin, p.key2), function(macResult)
+        local tag = if macResult ~= nil and not macResult.timedOut and macResult.exitCode == 0
+          then M.parseMacOutput(macResult.stdout)
+          else nil
+        if tag == nil then
+          cleanup(deps, p)
+          callback(nil, err("mac_failed", "HMAC computation failed"), nil, recovered)
+          return
+        end
+        if not M.tagsEqual(tag, vault.tagHex) then
+          cleanup(deps, p)
+          callback(nil, err("auth_failed", "wrong PIN or corrupted vault"), nil, recovered)
+          return
+        end
+        deps.runAsync(M.buildDecArgv(p.cipher, p.key1, vault.ivHex, p.out), function(decResult)
+          if decResult == nil or decResult.timedOut or decResult.exitCode ~= 0 then
+            cleanup(deps, p)
+            callback(nil, err("decrypt_failed", "openssl dec failed"), nil, recovered)
+            return
+          end
+          local payload = deps.readFile(p.out)
+          cleanup(deps, p)
+          if payload == nil then
+            callback(nil, err("decrypt_failed", "plaintext file is missing"), nil, recovered)
+            return
+          end
+          callback(payload, nil, keys, recovered)
+        end, TIMEOUT_MS)
+      end, TIMEOUT_MS)
+    end)
+  end)
+  end)
+end
+
 function M.load(
   deps: any,
   pin: string?,
-  callback: (string?, { code: string, message: string }?, any?) -> ()
+  callback: (string?, { code: string, message: string }?, any?, boolean?) -> ()
 )
   local preErr, dir = checkPrereqs(deps, pin)
   if preErr then
@@ -414,80 +506,26 @@ function M.load(
   local p = paths(dir)
   cleanup(deps, p)
   local blob = deps.readFile(p.vault)
-  if blob == nil then
+  if blob ~= nil then
+    loadFromBlob(deps, p, pin, blob, false, function(payload, e, keys, recovered)
+      if e ~= nil and (e.code == "auth_failed" or e.code == "invalid_format") then
+        local backup = deps.readFile(p.backup)
+        if backup ~= nil then
+          cleanup(deps, p)
+          loadFromBlob(deps, p, pin, backup, true, callback)
+          return
+        end
+      end
+      callback(payload, e, keys, recovered)
+    end)
+    return
+  end
+  local backup = deps.readFile(p.backup)
+  if backup == nil then
     callback(nil, err("vault_missing", "no vault file found"))
     return
   end
-  local vault, parseErr = M.parse(blob)
-  if vault == nil then
-    callback(nil, parseErr)
-    return
-  end
-  stageFiles(deps, { p.pin, p.key1, p.key2, p.cipher, p.macin, p.out }, function(stageErr)
-    if stageErr ~= nil then
-      cleanup(deps, p)
-      callback(nil, stageErr)
-      return
-    end
-  deriveKeys(deps, p, pin, vault.saltHex, vault.params, function(keys, deriveErr)
-    if deriveErr then
-      cleanup(deps, p)
-      callback(nil, deriveErr)
-      return
-    end
-    if not deps.writeFile(p.key1, keys.encHex) or not deps.writeFile(p.key2, keys.macHex) then
-      cleanup(deps, p)
-      callback(nil, err("write_failed", "failed to write key files"))
-      return
-    end
-    if not deps.writeFile(p.cipher, vault.ciphertext) then
-      cleanup(deps, p)
-      callback(nil, err("write_failed", "failed to write the ciphertext file"))
-      return
-    end
-    if not deps.writeFile(p.macin, string.sub(blob, 1, HEADER_LEN) .. vault.ciphertext) then
-      cleanup(deps, p)
-      callback(nil, err("write_failed", "failed to write MAC input"))
-      return
-    end
-    secure(deps, { p.pin, p.key1, p.key2, p.cipher, p.macin }, function(secureErr)
-      if secureErr then
-        cleanup(deps, p)
-        callback(nil, secureErr)
-        return
-      end
-      deps.runAsync(M.buildMacArgv(p.macin, p.key2), function(macResult)
-        local tag = if macResult ~= nil and not macResult.timedOut and macResult.exitCode == 0
-          then M.parseMacOutput(macResult.stdout)
-          else nil
-        if tag == nil then
-          cleanup(deps, p)
-          callback(nil, err("mac_failed", "HMAC computation failed"))
-          return
-        end
-        if not M.tagsEqual(tag, vault.tagHex) then
-          cleanup(deps, p)
-          callback(nil, err("auth_failed", "wrong PIN or corrupted vault"))
-          return
-        end
-        deps.runAsync(M.buildDecArgv(p.cipher, p.key1, vault.ivHex, p.out), function(decResult)
-          if decResult == nil or decResult.timedOut or decResult.exitCode ~= 0 then
-            cleanup(deps, p)
-            callback(nil, err("decrypt_failed", "openssl dec failed"))
-            return
-          end
-          local payload = deps.readFile(p.out)
-          cleanup(deps, p)
-          if payload == nil then
-            callback(nil, err("decrypt_failed", "plaintext file is missing"))
-            return
-          end
-          callback(payload, nil, keys)
-        end, TIMEOUT_MS)
-      end, TIMEOUT_MS)
-    end)
-  end)
-  end)
+  loadFromBlob(deps, p, pin, backup, true, callback)
 end
 
 function M.noctaliaDeps()
@@ -513,6 +551,9 @@ function M.noctaliaDeps()
     end,
     removeFile = function(path: string)
       pcall(noctalia.removeFile, path)
+    end,
+    rename = function(from: string, to: string)
+      return (noctalia.renameFile(from, to))
     end,
     runAsync = function(argv: { string }, onResult: (any) -> (), timeoutMs: number?)
       noctalia.runAsync(argv, onResult, timeoutMs)
