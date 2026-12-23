@@ -336,7 +336,11 @@ local function removeAccount(id: string?)
   codegen.invalidate(id)
   if row ~= nil and row.storage == "keyring" then
     keyringCache[id] = nil
-    keyring.clear(keyringDeps, id, function() end)
+    keyring.clear(keyringDeps, id, function(e)
+      if e ~= nil then
+        noctalia.log(`totp: keyring clear failed for {id}: {e.message}`)
+      end
+    end)
   else
     seeds[id] = nil
     persistVault()

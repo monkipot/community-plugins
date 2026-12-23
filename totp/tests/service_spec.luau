@@ -791,4 +791,20 @@ t.test("exporting a vault row without its stored seed logs instead of probing th
   t.eq(sawLog, true)
 end)
 
+t.test("a failed keyring clear is logged", function()
+  local host = startService({ storage_mode = "keyring" }, {
+    ["/data/accounts.json"] = '{"schema":1,"accounts":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","type":"totp","issuer":"GitHub","label":"alice","algorithm":"sha1","digits":6,"period":30,"storage":"keyring"}]}',
+  })
+  host.command({ action = "remove", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
+  t.eq(host.finish("secret-tool clear", { exitCode = 1 }), true)
+  local sawLog = false
+  for _, line in host.logs do
+    if string.find(line, "keyring clear failed", 1, true) then
+      sawLog = true
+    end
+  end
+  t.eq(sawLog, true)
+  t.eq(#host.state.index.accounts, 0)
+end)
+
 return {}
