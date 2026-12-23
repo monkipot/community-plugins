@@ -20,6 +20,7 @@
     "create": "Create vault",
     "create_hint": "This PIN encrypts your accounts. It cannot be recovered if lost.",
     "wrong_pin": "Wrong PIN or corrupted vault",
+    "pin_throttled": "Too many wrong attempts. Try again in {n} seconds.",
     "error_generic": "Vault error",
     "lock": "Lock the vault",
     "search_placeholder": "Search accounts…",

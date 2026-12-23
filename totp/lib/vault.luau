@@ -14,7 +14,7 @@ local HEADER_LEN = #MAGIC + 5 + SALT_HEX_LEN + IV_HEX_LEN
 
 local TIMEOUT_MS = 15000
 
-M.DEFAULT_PARAMS = { t = 2, m = 19456, p = 1 }
+M.DEFAULT_PARAMS = { t = 3, m = 65535, p = 1 }
 M.HEADER_LEN = HEADER_LEN
 
 local STAGE_SCRIPT = 'umask 077; for p in "$@"; do : > "$p"; done'
@@ -347,6 +347,10 @@ function M.save(
   local preErr, dir = checkPrereqs(deps, pin)
   if preErr then
     callback(preErr)
+    return
+  end
+  if #pin < 8 then
+    callback(err("weak_pin", "the vault PIN must be at least 8 characters"))
     return
   end
   local p = paths(dir)

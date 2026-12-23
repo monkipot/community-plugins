@@ -191,6 +191,14 @@ t.test("a missing vault shows the creation screen and reports unlock on create",
   t.eq(command.pin, "9876")
 end)
 
+t.test("a throttled attempt shows the countdown banner", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = false, mode = "vault", error = "pin_throttled", retryAfter = 8 })
+  t.eq(host.findText(host.panelTree, "panel.pin_throttled") ~= nil, true)
+  t.eq(host.findText(host.panelTree, '"n":8') ~= nil, true)
+end)
+
 t.test("a failed creation keeps the creation screen and shows the error banner", function()
   local host, runtime = startPanel()
   runtime.call("onOpen")

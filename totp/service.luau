@@ -37,6 +37,8 @@ local savingVault = false
 local vaultSavePending = false
 local savingIndex = false
 local indexSavePending = false
+local pinFailures = 0
+local pinBlockedUntil = 0
 
 local function rebuildRowsById()
   rowsById = {}
@@ -184,17 +186,28 @@ local function unlock(pin: string?)
     generateVisible()
     return
   end
+  local now = noctalia.nowMs()
+  if pinBlockedUntil > now then
+    publishLock("pin_throttled", { retryAfter = math.ceil((pinBlockedUntil - now) / 1000) })
+    return
+  end
   vault.load(vaultDeps, pin, function(payload, e, keys, recovered)
     if e == nil and recovered then
       noctalia.log("totp: vault.enc was unreadable, recovered from vault.enc.bak")
     end
     if e ~= nil then
+      if e.code == "auth_failed" then
+        pinFailures += 1
+        pinBlockedUntil = now + math.floor(math.min(2 ^ pinFailures, 900)) * 1000
+      end
       if e.code == "vault_missing" then
         vault.save(vaultDeps, pin, "{}", function(saveErr, savedKeys)
           if saveErr ~= nil then
             publishLock(saveErr.code)
             return
           end
+          pinFailures = 0
+          pinBlockedUntil = 0
           vaultMissing = false
           seeds = {}
           vaultKeys = savedKeys
@@ -212,6 +225,8 @@ local function unlock(pin: string?)
       publishLock("corrupt_payload")
       return
     end
+    pinFailures = 0
+    pinBlockedUntil = 0
     vaultMissing = false
     seeds = decoded
     vaultKeys = keys

@@ -86,7 +86,7 @@ t.test("a fresh install publishes vault_missing and the first PIN creates the va
   t.eq(host.state.lock.unlocked, false)
   t.eq(host.state.lock.vaultMissing, true)
 
-  host.command({ action = "unlock", pin = "1234" })
+  host.command({ action = "unlock", pin = "12345678" })
   host.drain("umask", { exitCode = 0 })
   t.eq(host.finish("rand", { exitCode = 0, stdout = SALT }), true)
   t.eq(host.finish("rand", { exitCode = 0, stdout = IV }), true)
@@ -132,6 +132,63 @@ t.test("an empty PIN on a missing vault reports missing_pin without spawning pro
   t.eq(host.state.lock.unlocked, false)
   t.eq(host.state.lock.error, "missing_pin")
   t.eq(#host.processes, 0)
+end)
+
+t.test("a short PIN is refused at vault creation without spawning processes", function()
+  local host = startService()
+  host.command({ action = "unlock", pin = "1234" })
+  t.eq(host.state.lock.unlocked, false)
+  t.eq(host.state.lock.error, "weak_pin")
+  t.eq(#host.processes, 0)
+  t.eq(host.files["/data/vault.enc"], nil)
+end)
+
+t.test("repeated PIN failures throttle unlock and a success resets the counter", function()
+  local host, runtime = startService(nil, { ["/data/accounts.json"] = ACCOUNTS_JSON })
+  local vault = runtime.require("lib/vault" .. ".luau")
+  host.files["/data/vault.enc"] = vault.buildHeader(SALT, IV, vault.DEFAULT_PARAMS) .. "CIPHERTEXT" .. KEY2_OK
+
+  local function failOnce(delaySeconds: number)
+    host.clock += delaySeconds * 1000
+    host.command({ action = "unlock", pin = "9999" })
+    host.drain("umask", { exitCode = 0 })
+    t.eq(host.finish("argon2", { exitCode = 0, stdout = ARGON2_WRONG }), true)
+    host.drain("chmod", { exitCode = 0 })
+    t.eq(host.finish("dgst", function(p)
+      return { exitCode = 0, stdout = (host.files[p.argv[6]] or "") .. "\n" }
+    end), true)
+    t.eq(host.state.lock.error, "auth_failed")
+  end
+
+  failOnce(0)
+  failOnce(3)
+  failOnce(5)
+
+  host.command({ action = "unlock", pin = "9999" })
+  t.eq(host.state.lock.unlocked, false)
+  t.eq(host.state.lock.error, "pin_throttled")
+  t.eq(host.state.lock.retryAfter, 8)
+  t.eq(#host.processes, 0)
+
+  host.clock += 9_000
+  host.command({ action = "unlock", pin = "1234" })
+  host.drain("umask", { exitCode = 0 })
+  t.eq(host.finish("argon2", { exitCode = 0, stdout = ARGON2_OK }), true)
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("dgst", function(p)
+    return { exitCode = 0, stdout = (host.files[p.argv[6]] or "") .. "\n" }
+  end), true)
+  t.eq(host.finish("enc -d", { exitCode = 0 }, function(p)
+    host.files[p.argv[8]] = PAYLOAD
+  end), true)
+  t.eq(host.state.lock.unlocked, true)
+  t.eq(host.state.lock.error, nil)
+
+  host.command({ action = "lock" })
+  failOnce(3)
+  host.command({ action = "unlock", pin = "9999" })
+  t.eq(host.state.lock.error, "pin_throttled")
+  t.eq(host.state.lock.retryAfter, 2)
 end)
 
 local function finishSealTail(host, ciphertext)

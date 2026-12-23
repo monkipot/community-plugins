@@ -160,6 +160,8 @@ local function pinScreen()
   if lock ~= nil and lock.error ~= nil and lock.error ~= "vault_missing" then
     if lock.error == "auth_failed" then
       table.insert(children, parts.banner("error", "alert-circle", tr("panel.wrong_pin"), nil, "pin-error"))
+    elseif lock.error == "pin_throttled" then
+      table.insert(children, parts.banner("error", "timer", tr("panel.pin_throttled", { n = lock.retryAfter }), nil, "pin-error"))
     else
       table.insert(children, parts.banner("error", "alert-circle", tr("panel.error_generic"), lock.error, "pin-error"))
     end
