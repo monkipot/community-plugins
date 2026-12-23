@@ -357,6 +357,10 @@ t.test("the export screen shows the QR once ready and copy reports to the servic
   local copy = findByKey(host, "export-copy")
   t.eq(copy ~= nil, true)
   copy.props.onClick()
+
+  local confirm = findByKey(host, "export-copy-confirm")
+  t.eq(confirm ~= nil, true)
+  confirm.props.onClick()
   local copyCommand = host.state.command
   t.eq(copyCommand.action, "export_copy")
   t.eq(copyCommand.id, A1)
@@ -390,6 +394,48 @@ t.test("a storage mismatch banner shows and unavailable seeds get a caption", fu
   publish(host, "codes", { codes = { [A1] = "123456" }, errors = {} })
   t.eq(host.findText(host.panelTree, "panel.seed_missing") == nil, true)
   t.eq(host.findText(host.panelTree, "panel.storage_mismatch") ~= nil, true)
+end)
+
+t.test("copying the export URI requires an explicit confirmation", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "vault", error = nil })
+  publish(host, "index", { accounts = INDEX_ROWS })
+  publish(host, "codes", { codes = {} })
+  local exportButton = findByKey(host, `export-{A1}`)
+  exportButton.props.onClick()
+  publish(host, "export", { id = A1, file = `/data/export-{A1}.png` })
+
+  local copy = findByKey(host, "export-copy")
+  t.eq(copy ~= nil, true)
+  copy.props.onClick()
+  t.eq(host.findText(host.panelTree, "panel.export_copy_warning") ~= nil, true)
+  t.eq(findByKey(host, "export-copy-confirm") ~= nil, true)
+  t.eq(host.state.command.action ~= "export_copy", true)
+
+  findByKey(host, "export-copy-confirm").props.onClick()
+  local command = host.state.command
+  t.eq(command.action, "export_copy")
+  t.eq(command.id, A1)
+  t.eq(findByKey(host, "export-copy-confirm"), nil)
+  t.eq(findByKey(host, "export-copy") ~= nil, true)
+end)
+
+t.test("cancelling the export copy keeps the secret off the clipboard", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "vault", error = nil })
+  publish(host, "index", { accounts = INDEX_ROWS })
+  publish(host, "codes", { codes = {} })
+  findByKey(host, `export-{A1}`).props.onClick()
+  publish(host, "export", { id = A1, file = `/data/export-{A1}.png` })
+
+  findByKey(host, "export-copy").props.onClick()
+  findByKey(host, "export-copy-cancel").props.onClick()
+  t.eq(findByKey(host, "export-copy") ~= nil, true)
+  t.eq(findByKey(host, "export-copy-cancel"), nil)
+  t.eq(host.state.command.action ~= "export_copy", true)
+  t.eq(host.clipboard, nil)
 end)
 
 return {}

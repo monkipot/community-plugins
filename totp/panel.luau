@@ -288,11 +288,17 @@ function render()
         ctx.screen = nil
         ctx.exportId = nil
         ctx.exportSnapshot = nil
+        ctx.exportConfirm = nil
         render()
       end,
       onCopy = function()
         state.send("export_copy", { id = ctx.exportId })
       end,
+      onConfirm = function()
+        ctx.exportConfirm = true
+        render()
+      end,
+      onRender = render,
     }))
   elseif index == nil then
     table.insert(body, parts.card({ parts.caption(tr("panel.starting")) }, { key = "starting" }))
@@ -374,6 +380,7 @@ noctalia.state.watch(state.EXPORT, function(value)
       ctx.screen = nil
       ctx.exportId = nil
       ctx.exportSnapshot = nil
+      ctx.exportConfirm = nil
     end
   end
   render()
@@ -393,6 +400,7 @@ function onOpen(_context)
   ctx.importPreview = nil
   ctx.exportId = nil
   ctx.exportSnapshot = exports
+  ctx.exportConfirm = nil
   panel.setWantsSecondTicks(true)
   state.send("panel", { open = true })
   requestGenerate()

@@ -29,12 +29,37 @@ function M.render(ctx, env)
       height = 220,
       fit = "contain",
     }))
-    table.insert(children, ui.button({
-      key = "export-copy",
-      text = env.tr("panel.export_copy"),
-      variant = "primary",
-      onClick = env.onCopy,
-    }))
+    if ctx.exportConfirm == true then
+      table.insert(children, parts.caption(env.tr("panel.export_copy_warning")))
+      table.insert(children, ui.row({ gap = 8, align = "center" }, parts.nodes(
+        ui.button({
+          key = "export-copy-confirm",
+          text = env.tr("panel.export_copy_confirm"),
+          variant = "primary",
+          onClick = function()
+            ctx.exportConfirm = nil
+            env.onCopy()
+            env.onRender()
+          end,
+        }),
+        ui.button({
+          key = "export-copy-cancel",
+          text = env.tr("panel.cancel"),
+          variant = "ghost",
+          onClick = function()
+            ctx.exportConfirm = nil
+            env.onRender()
+          end,
+        })
+      )))
+    else
+      table.insert(children, ui.button({
+        key = "export-copy",
+        text = env.tr("panel.export_copy"),
+        variant = "primary",
+        onClick = env.onConfirm,
+      }))
+    end
   else
     table.insert(children, parts.caption(env.tr("panel.export_waiting")))
   end

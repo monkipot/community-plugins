@@ -46,6 +46,8 @@
     "export_title": "Export account",
     "export_warning": "This QR code and URI contain your secret. Anyone who sees them can generate your codes.",
     "export_copy": "Copy the otpauth:// URI",
+    "export_copy_confirm": "Copy anyway",
+    "export_copy_warning": "The clipboard will hold your permanent secret. Clipboard managers may keep it in their history.",
     "export_waiting": "Generating the QR code…"
   },
   "settings": {
