@@ -496,4 +496,30 @@ t.test("load refuses a forged header before launching any process", function()
   t.eq(#deps.calls.argvs, 0)
 end)
 
+t.test("a PIN with newlines, null bytes or over 128 characters is refused", function()
+  local deps = fakeDeps()
+  vault.save(deps, "line1\nline2", "{}", function(e)
+    t.eq(e.code, "pin_invalid_chars")
+  end)
+  vault.save(deps, "ab\0cd12345", "{}", function(e)
+    t.eq(e.code, "pin_invalid_chars")
+  end)
+  vault.save(deps, string.rep("a", 129), "{}", function(e)
+    t.eq(e.code, "pin_too_long")
+  end)
+  vault.save(deps, string.rep("a", 128), "{}", function(e)
+    t.eq(e, nil)
+  end)
+  t.eq(deps.files["/data/vault.enc"] ~= nil, true)
+
+  local loadDeps = fakeDeps()
+  loadDeps.files["/data/vault.enc"] = deps.files["/data/vault.enc"]
+  local result
+  vault.load(loadDeps, "line1\nline2", function(_, e)
+    result = e
+  end)
+  t.eq(result.code, "pin_invalid_chars")
+  t.eq(#loadDeps.calls.argvs, 0)
+end)
+
 return {}

@@ -193,6 +193,12 @@ local function checkPrereqs(deps, pin: string?)
   if pin == nil or pin == "" then
     return err("missing_pin", "no PIN provided")
   end
+  if #pin > 128 then
+    return err("pin_too_long", "the PIN must be at most 128 characters")
+  end
+  if string.find(pin, "[\0\n]") ~= nil then
+    return err("pin_invalid_chars", "the PIN must not contain newlines or null bytes")
+  end
   return checkDeps(deps)
 end
 
