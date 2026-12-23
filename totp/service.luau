@@ -383,8 +383,15 @@ local function touchAndSchedule(id: string?)
     return
   end
   row.lastUsedAt = noctalia.nowMs()
+  if row.type == "HOTP" then
+    row.counter = (row.counter or 0) + 1
+    codegen.invalidate(id)
+  end
   persistIndex()
   scheduleClipboardWipe(code)
+  if row.type == "HOTP" then
+    generateOne(id)
+  end
 end
 
 local function applyImportItem(fields, seed, id)

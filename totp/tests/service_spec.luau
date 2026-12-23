@@ -807,4 +807,36 @@ t.test("a failed keyring clear is logged", function()
   t.eq(#host.state.index.accounts, 0)
 end)
 
+t.test("copying an HOTP code burns the counter and previews the next one", function()
+  local host = startService({ storage_mode = "keyring" }, {
+    ["/data/accounts.json"] = '{"schema":1,"accounts":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","type":"hotp","issuer":"GitHub","label":"alice","algorithm":"sha1","digits":6,"period":30,"counter":4,"storage":"keyring"}]}',
+  })
+
+  host.command({ action = "generate", ids = { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } })
+  t.eq(host.finish("secret-tool lookup", { exitCode = 0, stdout = SEED .. "\n" }), true)
+  host.drain("umask", { exitCode = 0 })
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("oathtool", function(p)
+    t.eq(string.find(table.concat(p.argv, " "), "--counter=4", 1, true) ~= nil, true)
+    return { exitCode = 0, stdout = "338314\n" }
+  end), true)
+  t.eq(host.state.codes.codes["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], "338314")
+
+  host.clipboard = "338314"
+  host.command({ action = "copied", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
+  host.drain("chmod", { exitCode = 0 })
+  host.drain("umask", { exitCode = 0 })
+  host.drain("chmod", { exitCode = 0 })
+  local hotpArgv = nil
+  t.eq(host.finish("oathtool", function(p)
+    hotpArgv = table.concat(p.argv, " ")
+    return { exitCode = 0, stdout = "987654\n" }
+  end), true)
+  t.eq(string.find(hotpArgv or "", "--counter=5", 1, true) ~= nil, true)
+  t.eq(host.state.codes.codes["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], "987654")
+
+  local saved = host.files["/data/accounts.json"]
+  t.eq(string.find(saved or "", '"counter":5', 1, true) ~= nil, true)
+end)
+
 return {}
