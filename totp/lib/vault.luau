@@ -75,6 +75,26 @@ function M.parse(blob: any)
   }, nil
 end
 
+local PARAM_LIMITS = { tMin = 1, tMax = 10, mMin = 8192, mMax = 65535, pMin = 1, pMax = 8 }
+
+function M.clampParams(params: any)
+  if type(params) ~= "table"
+    or type(params.t) ~= "number"
+    or type(params.m) ~= "number"
+    or type(params.p) ~= "number" then
+    return nil, err("auth_failed", "vault parameters are out of bounds")
+  end
+  if params.t < PARAM_LIMITS.tMin
+    or params.t > PARAM_LIMITS.tMax
+    or params.m < PARAM_LIMITS.mMin
+    or params.m > PARAM_LIMITS.mMax
+    or params.p < PARAM_LIMITS.pMin
+    or params.p > PARAM_LIMITS.pMax then
+    return nil, err("auth_failed", "vault parameters are out of bounds")
+  end
+  return params, nil
+end
+
 function M.keySplit(derivedHex: any): (string?, string?)
   if type(derivedHex) ~= "string" or #derivedHex ~= 128 then
     return nil, nil
@@ -430,13 +450,18 @@ local function loadFromBlob(
     callback(nil, parseErr, nil, recovered)
     return
   end
+  local params, paramErr = M.clampParams(vault.params)
+  if params == nil then
+    callback(nil, paramErr, nil, recovered)
+    return
+  end
   stageFiles(deps, { p.pin, p.key1, p.key2, p.cipher, p.macin, p.out }, function(stageErr)
     if stageErr ~= nil then
       cleanup(deps, p)
       callback(nil, stageErr, nil, recovered)
       return
     end
-  deriveKeys(deps, p, pin, vault.saltHex, vault.params, function(keys, deriveErr)
+  deriveKeys(deps, p, pin, vault.saltHex, params, function(keys, deriveErr)
     if deriveErr then
       cleanup(deps, p)
       callback(nil, deriveErr, nil, recovered)

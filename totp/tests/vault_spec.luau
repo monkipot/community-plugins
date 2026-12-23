@@ -460,4 +460,40 @@ t.test("load fails closed when files cannot be written", function()
   t.eq(result.code, "write_failed")
 end)
 
+t.test("clampParams rejects hostile or malformed parameters", function()
+  local _, e1 = vault.clampParams({ t = 11, m = 19456, p = 1 })
+  t.eq(e1.code, "auth_failed")
+  local _, e2 = vault.clampParams({ t = 3, m = 65536, p = 1 })
+  t.eq(e2.code, "auth_failed")
+  local _, e3 = vault.clampParams({ t = 3, m = 8191, p = 1 })
+  t.eq(e3.code, "auth_failed")
+  local _, e4 = vault.clampParams({ t = 3, m = 19456, p = 9 })
+  t.eq(e4.code, "auth_failed")
+  local _, e5 = vault.clampParams({ t = 0, m = 19456, p = 1 })
+  t.eq(e5.code, "auth_failed")
+  local _, e6 = vault.clampParams({ t = 3, m = 19456, p = 0 })
+  t.eq(e6.code, "auth_failed")
+  local _, e7 = vault.clampParams({ t = "3", m = 19456, p = 1 })
+  t.eq(e7.code, "auth_failed")
+  local _, e8 = vault.clampParams(nil)
+  t.eq(e8.code, "auth_failed")
+
+  local ok, e9 = vault.clampParams({ t = 3, m = 65535, p = 8 })
+  t.eq(ok ~= nil and e9 == nil, true)
+  local ok2, e10 = vault.clampParams({ t = 1, m = 8192, p = 1 })
+  t.eq(ok2 ~= nil and e10 == nil, true)
+end)
+
+t.test("load refuses a forged header before launching any process", function()
+  local header = vault.buildHeader(SALT, IV, { t = 10, m = 8192, p = 255 })
+  local deps = fakeDeps()
+  deps.files["/data/vault.enc"] = header .. CIPHERTEXT .. TAG
+  local result
+  vault.load(deps, "12345678", function(_, e)
+    result = e
+  end)
+  t.eq(result.code, "auth_failed")
+  t.eq(#deps.calls.argvs, 0)
+end)
+
 return {}
