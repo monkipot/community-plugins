@@ -853,4 +853,67 @@ t.test("add refuses an invalid seed before any side effect", function()
   t.eq(sawLog, true)
 end)
 
+local function migrationVarint(value: number): string
+  local out = {}
+  repeat
+    local byte = value % 128
+    value = math.floor(value / 128)
+    if value > 0 then
+      byte += 128
+    end
+    table.insert(out, string.char(byte))
+  until value == 0
+  return table.concat(out)
+end
+
+local function migrationBytes(field: number, value: string): string
+  return string.char(field * 8 + 2) .. migrationVarint(#value) .. value
+end
+
+local function migrationInt(field: number, value: number): string
+  return string.char(field * 8) .. migrationVarint(value)
+end
+
+local function migrationUri(entries: { string }, batchSize: number, batchIndex: number): string
+  local entry = migrationBytes(1, "0123456789ABCDEF")
+    .. migrationBytes(2, "alice")
+    .. migrationBytes(3, "GitHub")
+    .. migrationInt(4, 1)
+    .. migrationInt(5, 1)
+    .. migrationInt(7, 6)
+  local out = {}
+  for _ = 1, entries do
+    table.insert(out, migrationBytes(1, entry))
+  end
+  table.insert(out, migrationInt(2, 1))
+  table.insert(out, migrationInt(3, batchSize))
+  table.insert(out, migrationInt(4, batchIndex))
+  table.insert(out, migrationInt(5, 1234567890))
+  local data = string.gsub(string.gsub(string.gsub(fixtures.b64padded(table.concat(out)), "%+", "%%2B"), "/", "%%2F"), "=", "%%3D")
+  return `otpauth-migration://offline?data={data}`
+end
+
+t.test("a multi-batch migration preview warns and still imports on confirm", function()
+  local host = startService({ storage_mode = "keyring" })
+  host.files["/data/import-4.tmp"] = migrationUri(1, 3, 0)
+
+  host.command({ action = "import", file = "/data/import-4.tmp" })
+  host.drain("chmod", { exitCode = 0 })
+  local preview = host.state.import_preview
+  t.eq(preview ~= nil and preview.batch ~= nil, true)
+  t.eq(preview.partial ~= nil, true)
+  t.eq(preview.partial.batchSize, 3)
+  t.eq(preview.partial.batchIndex, 0)
+  t.eq(#preview.accounts, 1)
+
+  host.command({ action = "import_confirm", batch = preview.batch })
+  host.drain("rand", { exitCode = 0, stdout = string.rep("ef", 16) })
+  host.drain("umask", { exitCode = 0 })
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("secret-tool store", { exitCode = 0 }), true)
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.state.import_preview.done, true)
+  t.eq(#host.state.index.accounts, 1)
+end)
+
 return {}

@@ -78,6 +78,7 @@ function M.new(deps)
       accounts = deps.fieldsOf(merged.fresh),
       duplicates = deps.fieldsOf(merged.duplicates),
       rejected = rejected,
+      partial = result.partial,
     })
   end
 

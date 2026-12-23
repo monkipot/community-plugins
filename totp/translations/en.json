@@ -39,6 +39,7 @@
     "import_confirm": "Import {n} accounts",
     "import_error": "This text could not be parsed",
     "import_source": "Detected format: {source}",
+    "import_partial": "Batch {i} of {n} — paste the remaining QR codes before importing.",
     "import_accounts": "{n} account(s) ready to import",
     "import_duplicates": "{n} already present (skipped)",
     "import_rejected": "{n} not importable",

@@ -64,6 +64,7 @@ function M.dispatch(text: any, jsonDecode: (string) -> (any, string?))
   local candidates = {}
   local rejected = {}
   local source = nil
+  local partial = nil
 
   for line in string.gmatch(text, "[^\r\n]+") do
     local trimmed = trim(line)
@@ -79,6 +80,9 @@ function M.dispatch(text: any, jsonDecode: (string) -> (any, string?))
       source = "migration"
       local payload, parseErr = migration.parseUri(trimmed)
       if payload ~= nil then
+        if payload.batchSize > 1 and partial == nil then
+          partial = { batchSize = payload.batchSize, batchIndex = payload.batchIndex }
+        end
         for _, candidate in M.migrationToCandidates(payload) do
           table.insert(candidates, candidate)
         end
@@ -91,7 +95,7 @@ function M.dispatch(text: any, jsonDecode: (string) -> (any, string?))
     end
   end
   if source ~= nil then
-    return { source = source, candidates = candidates, rejected = rejected }, nil
+    return { source = source, candidates = candidates, rejected = rejected, partial = partial }, nil
   end
 
   local decoded, decodeErr = jsonDecode(text)

@@ -30,6 +30,12 @@ function M.render(ctx, env)
   if active then
     local count = #(preview.accounts or {})
     table.insert(children, parts.caption(env.tr("panel.import_source", { source = preview.source or "" })))
+    if preview.partial ~= nil then
+      table.insert(children, parts.caption(env.tr("panel.import_partial", {
+        i = (preview.partial.batchIndex or 0) + 1,
+        n = preview.partial.batchSize or 0,
+      }), "on_surface"))
+    end
     table.insert(children, parts.caption(env.tr("panel.import_accounts", { n = count }), "on_surface"))
     table.insert(children, parts.caption(env.tr("panel.import_duplicates", { n = #(preview.duplicates or {}) })))
     table.insert(children, parts.caption(env.tr("panel.import_rejected", { n = #(preview.rejected or {}) })))

@@ -438,4 +438,30 @@ t.test("cancelling the export copy keeps the secret off the clipboard", function
   t.eq(host.clipboard, nil)
 end)
 
+t.test("a partial migration preview shows the remaining-batches caption", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "vault", error = nil })
+  publish(host, "index", { accounts = {} })
+  local importButton = findByKey(host, "open-import")
+  importButton.props.onClick()
+
+  publish(host, "import_preview", {
+    batch = 9,
+    source = "migration",
+    accounts = { { issuer = "GitHub", label = "alice", type = "TOTP", algorithm = "SHA1", digits = 6, period = 30 } },
+    partial = { batchSize = 3, batchIndex = 0 },
+  })
+  t.eq(host.findText(host.panelTree, "panel.import_partial") ~= nil, true)
+  t.eq(host.findText(host.panelTree, '"i":1') ~= nil, true)
+  t.eq(host.findText(host.panelTree, '"n":3') ~= nil, true)
+
+  publish(host, "import_preview", {
+    batch = 10,
+    source = "otpauth",
+    accounts = { { issuer = "GitLab", label = "work", type = "TOTP", algorithm = "SHA1", digits = 6, period = 30 } },
+  })
+  t.eq(host.findText(host.panelTree, "panel.import_partial") == nil, true)
+end)
+
 return {}
