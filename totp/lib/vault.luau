@@ -367,6 +367,17 @@ function M.exists(deps: any): boolean
   return deps.readFile(p.vault) ~= nil or deps.readFile(p.backup) ~= nil
 end
 
+function M.reset(deps: any)
+  local dir = deps.dataDir()
+  if dir == nil or dir == "" then
+    return err("data_dir_unavailable", "plugin data dir is unavailable")
+  end
+  local p = paths(dir)
+  deps.removeFile(p.vault)
+  deps.removeFile(p.backup)
+  return nil
+end
+
 function M.save(
   deps: any,
   pin: string?,

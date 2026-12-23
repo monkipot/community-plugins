@@ -539,4 +539,30 @@ t.test("a short numeric creation pin warns without blocking", function()
   t.eq(host.findText(host.panelTree, "panel.short_numeric_pin") == nil, true)
 end)
 
+t.test("the pin screen offers a confirmed vault reset", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = false, mode = "vault", error = nil })
+  local reset = findByKey(host, "pin-reset")
+  t.eq(reset ~= nil, true)
+  t.eq(findByKey(host, "pin-reset-confirm"), nil)
+
+  reset.props.onClick()
+  t.eq(host.findText(host.panelTree, "panel.reset_warning") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "panel.reset_confirm") ~= nil, true)
+
+  findByKey(host, "pin-reset-cancel").props.onClick()
+  t.eq(findByKey(host, "pin-reset") ~= nil, true)
+  t.eq(host.state.command.action ~= "reset_vault", true)
+
+  findByKey(host, "pin-reset").props.onClick()
+  findByKey(host, "pin-reset-confirm").props.onClick()
+  local command = host.state.command
+  t.eq(command.action, "reset_vault")
+
+  publish(host, "lock", { unlocked = false, mode = "vault", vaultMissing = true })
+  t.eq(host.findText(host.panelTree, "panel.create") ~= nil, true)
+  t.eq(findByKey(host, "pin-reset"), nil)
+end)
+
 return {}

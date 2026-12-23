@@ -635,6 +635,7 @@ t.test("onIpc refuses everything outside the safe allowlist", function()
   runtime.call("onIpc", "add", '{"issuer":"Evil","label":"x","seed":"' .. SEED .. '"}')
   runtime.call("onIpc", "import", '{"file":"/data/import-1.tmp"}')
   runtime.call("onIpc", "import_confirm", '{"batch":1}')
+  runtime.call("onIpc", "reset_vault", "{}")
 
   t.eq(#host.processes, 0)
   t.eq(host.files["/data/vault.enc"], nil)
@@ -645,7 +646,7 @@ t.test("onIpc refuses everything outside the safe allowlist", function()
       refused += 1
     end
   end
-  t.eq(refused, 4)
+  t.eq(refused, 5)
 
   runtime.call("onIpc", "panel", '{"open":true}')
   t.eq(host.state.lock ~= nil, true)
@@ -947,6 +948,24 @@ t.test("a corrupted index is announced and blocks every write action", function(
     end
   end
   t.eq(refusals, 4)
+end)
+
+t.test("reset_vault deletes both vault files and reopens the creation screen", function()
+  local host, runtime = startService(nil, { ["/data/accounts.json"] = ACCOUNTS_JSON })
+  startUnlocked(host, runtime)
+  host.files["/data/vault.enc.bak"] = "OLD-GENERATION"
+
+  runtime.call("onIpc", "reset_vault", "{}")
+  t.eq(host.files["/data/vault.enc"] ~= nil, true)
+  t.eq(host.state.lock.unlocked, true)
+
+  host.command({ action = "lock" })
+  host.command({ action = "reset_vault" })
+  t.eq(host.files["/data/vault.enc"], nil)
+  t.eq(host.files["/data/vault.enc.bak"], nil)
+  t.eq(host.state.lock.unlocked, false)
+  t.eq(host.state.lock.vaultMissing, true)
+  t.eq(host.state.codes.codes, {})
 end)
 
 return {}

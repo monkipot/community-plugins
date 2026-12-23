@@ -14,6 +14,7 @@ local ctx = {
   draft = "",
   confirmDraft = "",
   pinVisible = false,
+  resetConfirm = nil,
   pinSeed = 0,
   copiedId = nil,
   copiedUntil = 0,
@@ -241,6 +242,41 @@ local function pinScreen()
     if string.match(ctx.draft, "^%d+$") ~= nil and #ctx.draft < 12 then
       table.insert(children, parts.caption(tr("panel.short_numeric_pin"), "error"))
     end
+  else
+    if ctx.resetConfirm == true then
+      table.insert(children, parts.caption(tr("panel.reset_warning"), "error"))
+      table.insert(children, ui.row({ gap = 8, align = "center" }, parts.nodes(
+        ui.button({
+          key = "pin-reset-confirm",
+          text = tr("panel.reset_confirm"),
+          variant = "primary",
+          onClick = function()
+            ctx.resetConfirm = nil
+            state.send("reset_vault")
+            render()
+          end,
+        }),
+        ui.button({
+          key = "pin-reset-cancel",
+          text = tr("panel.cancel"),
+          variant = "ghost",
+          onClick = function()
+            ctx.resetConfirm = nil
+            render()
+          end,
+        })
+      )))
+    else
+      table.insert(children, ui.button({
+        key = "pin-reset",
+        text = tr("panel.forgot_pin"),
+        variant = "ghost",
+        onClick = function()
+          ctx.resetConfirm = true
+          render()
+        end,
+      }))
+    end
   end
   return parts.card(children, { key = "pin", gap = 10 })
 end
@@ -396,6 +432,7 @@ noctalia.state.watch(state.LOCK, function(value)
     ctx.draft = ""
     ctx.confirmDraft = ""
     ctx.pinVisible = false
+    ctx.resetConfirm = nil
     ctx.pinSeed += 1
   else
     ctx.copiedId = nil

@@ -596,6 +596,16 @@ local function onCommand(command)
     unlock(command.pin)
   elseif action == "lock" then
     lock()
+  elseif action == "reset_vault" then
+    if storageMode == "vault" then
+      local resetErr = vault.reset(vaultDeps)
+      if resetErr ~= nil then
+        noctalia.log(`totp: vault reset failed: {resetErr.message}`)
+        return
+      end
+      vaultMissing = true
+      lock()
+    end
   elseif action == "import" then
     if requireIndexLoaded("import") then
       importSession.stage(command.file)
