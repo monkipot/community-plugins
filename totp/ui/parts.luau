@@ -39,17 +39,27 @@ end
 
 function M.banner(tone: string, glyph: string, titleText: string, body: string?, key: string?)
   local isError = tone == "error"
+  local isSuccess = tone == "success"
   return ui.row({
     key = key,
     gap = 8,
     align = "center",
     padding = 10,
     radius = 10,
-    fill = if isError then "error_container/0.5" else "surface_container/0.45",
+    fill = if isError then "error_container/0.5" elseif isSuccess then "primary/0.15" else "surface_container/0.45",
   }, M.nodes(
-    ui.glyph({ name = glyph, size = 16, color = if isError then "error" else "on_surface_variant" }),
+    ui.glyph({
+      name = glyph,
+      size = 16,
+      color = if isError then "error" elseif isSuccess then "primary" else "on_surface_variant",
+    }),
     ui.column({ gap = 2, flexGrow = 1 }, M.nodes(
-      ui.label({ text = titleText, fontSize = 12, fontWeight = "semibold", color = if isError then "error" else "on_surface" }),
+      ui.label({
+        text = titleText,
+        fontSize = 12,
+        fontWeight = "semibold",
+        color = if isError then "error" elseif isSuccess then "primary" else "on_surface",
+      }),
       if body ~= nil then ui.label({ text = body, fontSize = 11, color = "on_surface_variant" }) else nil
     ))
   ))

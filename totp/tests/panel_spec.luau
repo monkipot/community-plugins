@@ -161,13 +161,14 @@ t.test("a wrong PIN shows the banner and the error code passes through", functio
   t.eq(host.findText(host.panelTree, "derive_failed") ~= nil, true)
 end)
 
-t.test("a missing vault shows the creation screen and reports unlock on create", function()
+t.test("a missing vault shows a confirmed creation screen and reports unlock on create", function()
   local host, runtime = startPanel()
   runtime.call("onOpen")
   publish(host, "lock", { unlocked = false, mode = "vault", vaultMissing = true, error = nil })
   local inputs = host.findAll(host.panelTree, "input")
-  t.eq(#inputs, 1)
+  t.eq(#inputs, 2)
   t.eq(inputs[1].props.placeholder, "panel.create_pin_placeholder")
+  t.eq(inputs[2].props.placeholder, "panel.create_confirm_placeholder")
   local function createButton()
     for _, button in host.findAll(host.panelTree, "button") do
       if button.props.text == "panel.create" then
@@ -183,12 +184,47 @@ t.test("a missing vault shows the creation screen and reports unlock on create",
   t.eq(host.findText(host.panelTree, "panel.error_generic") == nil, true)
 
   inputs[1].props.onChange("9876")
-  button = createButton()
-  t.eq(button.props.enabled, true)
-  button.props.onClick()
+  t.eq(createButton().props.enabled, false)
+  host.findAll(host.panelTree, "input")[2].props.onChange("9877")
+  t.eq(createButton().props.enabled, false)
+  host.findAll(host.panelTree, "input")[2].props.onChange("9876")
+  t.eq(createButton().props.enabled, true)
+  createButton().props.onClick()
   local command = host.state.command
   t.eq(command.action, "unlock")
   t.eq(command.pin, "9876")
+end)
+
+t.test("the creation screen can reveal both PIN fields", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = false, mode = "vault", vaultMissing = true, error = nil })
+  t.eq(host.findAll(host.panelTree, "input")[1].props.password, true)
+  local function revealButton()
+    for _, button in host.findAll(host.panelTree, "button") do
+      if button.props.key ~= nil and string.find(button.props.key, "pin-reveal", 1, true) then
+        return button
+      end
+    end
+    return nil
+  end
+  revealButton().props.onClick()
+  local revealed = host.findAll(host.panelTree, "input")
+  t.eq(revealed[1].props.password, false)
+  t.eq(revealed[2].props.password, false)
+  revealButton().props.onClick()
+  t.eq(host.findAll(host.panelTree, "input")[1].props.password, true)
+end)
+
+t.test("a fresh creation announces the unrecoverable PIN until the next lock state", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "vault", created = true })
+  publish(host, "index", { accounts = {} })
+  t.eq(host.findText(host.panelTree, "panel.vault_created") ~= nil, true)
+
+  publish(host, "lock", { unlocked = true, mode = "vault" })
+  t.eq(host.findText(host.panelTree, "panel.vault_created") == nil, true)
 end)
 
 t.test("a throttled attempt shows the countdown banner", function()

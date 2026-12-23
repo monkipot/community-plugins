@@ -12,6 +12,8 @@ local FEEDBACK_MS = 2000
 local ctx = {
   query = "",
   draft = "",
+  confirmDraft = "",
+  pinVisible = false,
   pinSeed = 0,
   copiedId = nil,
   copiedUntil = 0,
@@ -86,9 +88,13 @@ local function copyCode(row)
 end
 
 local function submitPin()
-  if ctx.draft ~= "" then
-    state.send("unlock", { pin = ctx.draft })
+  if ctx.draft == "" then
+    return
   end
+  if lock ~= nil and lock.vaultMissing == true and ctx.confirmDraft ~= ctx.draft then
+    return
+  end
+  state.send("unlock", { pin = ctx.draft })
 end
 
 local function headerRow(count: number)
@@ -175,7 +181,7 @@ local function pinScreen()
   end
   table.insert(children, ui.input({
     key = `pin-{ctx.pinSeed}`,
-    password = true,
+    password = not ctx.pinVisible,
     focus = true,
     placeholder = tr(if creating then "panel.create_pin_placeholder" else "panel.pin_placeholder"),
     onChange = function(value)
@@ -187,14 +193,46 @@ local function pinScreen()
       submitPin()
     end,
   }))
-  table.insert(children, ui.button({
-    text = tr(if creating then "panel.create" else "panel.unlock"),
-    variant = "primary",
-    enabled = ctx.draft ~= "",
-    onClick = function()
-      submitPin()
-    end,
-  }))
+  local ready = ctx.draft ~= ""
+  if creating then
+    table.insert(children, ui.input({
+      key = `pin-confirm-{ctx.pinSeed}`,
+      password = not ctx.pinVisible,
+      placeholder = tr("panel.create_confirm_placeholder"),
+      onChange = function(value)
+        ctx.confirmDraft = value
+        render()
+      end,
+      onSubmit = function(value)
+        ctx.confirmDraft = value
+        submitPin()
+      end,
+    }))
+    ready = ctx.draft ~= "" and ctx.confirmDraft == ctx.draft
+  end
+  table.insert(children, ui.row({ gap = 8, align = "center" }, parts.nodes(
+    ui.button({
+      text = tr(if creating then "panel.create" else "panel.unlock"),
+      variant = "primary",
+      flexGrow = 1,
+      enabled = ready,
+      onClick = function()
+        submitPin()
+      end,
+    }),
+    if creating then
+      ui.button({
+        key = `pin-reveal-{ctx.pinSeed}`,
+        glyph = if ctx.pinVisible then "eye-off" else "eye",
+        variant = "ghost",
+        tooltip = tr("panel.pin_reveal"),
+        onClick = function()
+          ctx.pinVisible = not ctx.pinVisible
+          render()
+        end,
+      })
+    else nil
+  )))
   if creating then
     table.insert(children, parts.caption(tr("panel.create_hint")))
   end
@@ -304,6 +342,9 @@ function render()
     table.insert(body, parts.card({ parts.caption(tr("panel.starting")) }, { key = "starting" }))
   else
     local rows = filteredRows()
+    if lock ~= nil and lock.created == true then
+      table.insert(body, parts.banner("success", "shield-check", tr("panel.vault_created"), nil, "vault-created"))
+    end
     if lock ~= nil and lock.storageMismatch == true then
       table.insert(body, parts.banner("warning", "warning", tr("panel.storage_mismatch"), nil, "storage-mismatch"))
     end
@@ -344,6 +385,8 @@ noctalia.state.watch(state.LOCK, function(value)
   lock = value
   if value ~= nil and value.unlocked ~= true then
     ctx.draft = ""
+    ctx.confirmDraft = ""
+    ctx.pinVisible = false
     ctx.pinSeed += 1
   else
     ctx.copiedId = nil
