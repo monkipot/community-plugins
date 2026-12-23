@@ -41,6 +41,13 @@ local function codeFor(id: string): string?
   return nil
 end
 
+local function codeErrorFor(id: string): string?
+  if codes ~= nil and type(codes.errors) == "table" then
+    return codes.errors[id]
+  end
+  return nil
+end
+
 local function filteredRows(): { any }
   local rows = if index ~= nil and type(index.accounts) == "table" then index.accounts else {}
   local query = string.lower(noctalia.string.trim(ctx.query))
@@ -291,6 +298,9 @@ function render()
     table.insert(body, parts.card({ parts.caption(tr("panel.starting")) }, { key = "starting" }))
   else
     local rows = filteredRows()
+    if lock ~= nil and lock.storageMismatch == true then
+      table.insert(body, parts.banner("warning", "warning", tr("panel.storage_mismatch"), nil, "storage-mismatch"))
+    end
     table.insert(body, headerRow(#rows))
     table.insert(body, searchRow())
     local content = {}
@@ -302,6 +312,7 @@ function render()
         table.insert(content, accountRowMod.render(row, {
           now = now,
           code = codeFor(row.id),
+          error = codeErrorFor(row.id),
           revealCodes = revealCodes,
           highlight = ctx.copiedId == row.id and now < ctx.copiedUntil,
           tr = tr,

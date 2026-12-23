@@ -29,6 +29,7 @@ local seeds = {}
 local keyringCache = {}
 local visible = {}
 local lastSteps = {}
+local codeErrors = {}
 local clipboardJob = nil
 local importSession = nil
 local exportSession = nil
@@ -39,16 +40,27 @@ local savingIndex = false
 local indexSavePending = false
 local pinFailures = 0
 local pinBlockedUntil = 0
+local storageMismatch = false
 
 local function rebuildRowsById()
   rowsById = {}
+  storageMismatch = false
   for _, row in index.accounts do
     rowsById[row.id] = row
+    if row.storage ~= storageMode then
+      storageMismatch = true
+    end
   end
 end
 
 local function publishLock(errorCode: string?, extra)
-  local snapshot = { unlocked = unlocked, mode = storageMode, error = errorCode, vaultMissing = vaultMissing }
+  local snapshot = {
+    unlocked = unlocked,
+    mode = storageMode,
+    error = errorCode,
+    vaultMissing = vaultMissing,
+    storageMismatch = storageMismatch,
+  }
   if extra ~= nil then
     for k, v in extra do
       snapshot[k] = v
@@ -73,7 +85,7 @@ local function publishCodes()
       end
     end
   end
-  state.publish(state.CODES, { codes = codes })
+  state.publish(state.CODES, { codes = codes, errors = codeErrors })
 end
 
 local function lock()
@@ -83,6 +95,7 @@ local function lock()
   keyringCache = {}
   visible = {}
   lastSteps = {}
+  codeErrors = {}
   if clipboardJob ~= nil then
     if noctalia.clipboardText() == clipboardJob.code then
       noctalia.copyToClipboard("", "text/plain")
@@ -107,27 +120,40 @@ local function generateOne(id: string)
   if row == nil then
     return
   end
-  local seed = seeds[id] or keyringCache[id]
-  if seed == nil then
-    if storageMode == "keyring" then
-      keyring.lookup(keyringDeps, id, function(looked)
-        if looked ~= nil then
-          keyringCache[id] = looked
-          codegen.generate(id, row, looked, codegenDeps, function(code)
-            if code ~= nil then
-              publishCodes()
-            end
-          end)
-        end
-      end)
-    end
+  local seed
+  if row.storage == "keyring" then
+    seed = keyringCache[id]
+  else
+    seed = seeds[id]
+  end
+  if seed ~= nil then
+    codeErrors[id] = nil
+    codegen.generate(id, row, seed, codegenDeps, function(code)
+      if code ~= nil then
+        publishCodes()
+      end
+    end)
     return
   end
-  codegen.generate(id, row, seed, codegenDeps, function(code)
-    if code ~= nil then
-      publishCodes()
-    end
-  end)
+  if row.storage == "keyring" then
+    keyring.lookup(keyringDeps, id, function(looked)
+      if looked ~= nil then
+        keyringCache[id] = looked
+        codeErrors[id] = nil
+        codegen.generate(id, row, looked, codegenDeps, function(code)
+          if code ~= nil then
+            publishCodes()
+          end
+        end)
+      else
+        codeErrors[id] = "keyring_missing"
+        publishCodes()
+      end
+    end)
+    return
+  end
+  codeErrors[id] = "seed_missing"
+  publishCodes()
 end
 
 local function generateVisible()
@@ -471,7 +497,11 @@ exportSession = exportSessionMod.new({
     return rowsById[id]
   end,
   getSeed = function(id)
-    return seeds[id] or keyringCache[id]
+    local row = rowsById[id]
+    if row ~= nil and row.storage == "keyring" then
+      return keyringCache[id]
+    end
+    return seeds[id]
   end,
   lookupSeed = function(id, callback)
     keyring.lookup(keyringDeps, id, function(looked)
@@ -549,6 +579,7 @@ local function onCommand(command)
     end
   elseif action == "generate" then
     visible = {}
+    codeErrors = {}
     for _, id in command.ids or {} do
       visible[id] = true
     end

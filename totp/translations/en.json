@@ -28,6 +28,8 @@
     "empty_title": "No accounts yet",
     "empty_body": "Use the import button in the header to add accounts from an otpauth URI, a Google Authenticator export, or an Aegis / 2FAS / andOTP / Bitwarden JSON export.",
     "no_match": "No account matches this search.",
+    "storage_mismatch": "Some accounts live in another backend. Switch storage back, or remove them to migrate.",
+    "seed_missing": "Seed unavailable in this backend",
     "settings": "Open the plugin settings",
     "back": "Back",
     "cancel": "Cancel",

@@ -9,7 +9,11 @@ M.URGENT_MS = 5000
 
 function M.render(row, env)
   local code = env.code
-  local display = if code ~= nil and env.revealCodes then parts.formatCode(code) else "••• •••"
+  local unavailable = env.error ~= nil
+  local display = if unavailable
+    then env.tr("panel.seed_missing")
+    elseif code ~= nil and env.revealCodes then parts.formatCode(code)
+    else "••• •••"
   local periodMs = (row.period or 30) * 1000
   local remaining = codegen.remainingMs(env.now, periodMs)
   local fraction = math.clamp(remaining / periodMs, 0, 1)
@@ -29,7 +33,12 @@ function M.render(row, env)
   }, parts.nodes(
     ui.column({ gap = 2, flexGrow = 1 }, parts.nodes(
       ui.label({ text = parts.displayName(row), fontSize = 12, fontWeight = "semibold", color = "on_surface", maxLines = 1 }),
-      ui.label({ text = display, fontSize = 18, fontWeight = "semibold", color = if urgent then "error" else "primary" })
+      ui.label({
+        text = display,
+        fontSize = if unavailable then 12 else 18,
+        fontWeight = "semibold",
+        color = if unavailable or urgent then "error" else "primary",
+      })
     )),
     ui.column({ gap = 4, align = "end" }, parts.nodes(
       ui.row({ gap = 4, align = "center" }, parts.nodes(

@@ -729,4 +729,66 @@ t.test("a multi-account import draws all ids in a single openssl call", function
   t.eq(host.state.import_preview.done, true)
 end)
 
+t.test("a keyring row keeps generating while the vault mode is selected", function()
+  local host, runtime = startService(nil, {
+    ["/data/accounts.json"] = '{"schema":1,"accounts":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","type":"totp","issuer":"GitHub","label":"alice","algorithm":"sha1","digits":6,"period":30,"storage":"keyring"}]}',
+  })
+  local vault = runtime.require("lib/vault" .. ".luau")
+  host.files["/data/vault.enc"] = vault.buildHeader(SALT, IV, vault.DEFAULT_PARAMS) .. "CIPHERTEXT" .. KEY2_OK
+
+  host.command({ action = "unlock", pin = "1234" })
+  host.drain("umask", { exitCode = 0 })
+  t.eq(host.finish("argon2", { exitCode = 0, stdout = ARGON2_OK }), true)
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("dgst", function(p)
+    return { exitCode = 0, stdout = (host.files[p.argv[6]] or "") .. "\n" }
+  end), true)
+  t.eq(host.finish("enc -d", { exitCode = 0 }, function(p)
+    host.files[p.argv[8]] = "{}"
+  end), true)
+  t.eq(host.state.lock.unlocked, true)
+  t.eq(host.state.lock.storageMismatch, true)
+
+  host.command({ action = "generate", ids = { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } })
+  t.eq(host.finish("secret-tool lookup", { exitCode = 0, stdout = SEED .. "\n" }), true)
+  host.drain("umask", { exitCode = 0 })
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("oathtool", { exitCode = 0, stdout = "123456\n" }), true)
+  t.eq(host.state.codes.codes["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], "123456")
+  t.eq(host.state.codes.errors["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], nil)
+end)
+
+t.test("a vault row in keyring mode reports a typed error instead of silence", function()
+  local host = startService({ storage_mode = "keyring" }, { ["/data/accounts.json"] = ACCOUNTS_JSON })
+  host.command({ action = "generate", ids = { A1 } })
+  local snapshot = host.state.codes
+  t.eq(snapshot.codes[A1], nil)
+  t.eq(snapshot.errors[A1], "seed_missing")
+  t.eq(#host.processes, 0)
+end)
+
+t.test("a keyring row whose item is gone reports a typed error", function()
+  local host = startService({ storage_mode = "keyring" }, {
+    ["/data/accounts.json"] = '{"schema":1,"accounts":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","type":"totp","issuer":"GitHub","label":"alice","algorithm":"sha1","digits":6,"period":30,"storage":"keyring"}]}',
+  })
+  host.command({ action = "generate", ids = { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } })
+  t.eq(host.finish("secret-tool lookup", { exitCode = 0, stdout = "\n" }), true)
+  local snapshot = host.state.codes
+  t.eq(snapshot.codes["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], nil)
+  t.eq(snapshot.errors["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], "keyring_missing")
+end)
+
+t.test("exporting a vault row without its stored seed logs instead of probing the keyring", function()
+  local host = startService({ storage_mode = "keyring" }, { ["/data/accounts.json"] = ACCOUNTS_JSON })
+  host.command({ action = "export", id = A1 })
+  t.eq(#host.processes, 0)
+  local sawLog = false
+  for _, line in host.logs do
+    if string.find(line, "no stored seed", 1, true) then
+      sawLog = true
+    end
+  end
+  t.eq(sawLog, true)
+end)
+
 return {}

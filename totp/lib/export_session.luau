@@ -61,13 +61,17 @@ function M.new(deps)
     end
     local seed = deps.getSeed(id)
     if seed == nil then
-      deps.lookupSeed(id, function(looked)
-        if looked ~= nil then
-          self.start(id)
-        else
-          deps.log("totp: export could not read the keyring")
-        end
-      end)
+      if row.storage == "keyring" then
+        deps.lookupSeed(id, function(looked)
+          if looked ~= nil then
+            self.start(id)
+          else
+            deps.log("totp: export could not read the keyring")
+          end
+        end)
+      else
+        deps.log("totp: export found no stored seed for this account")
+      end
       return
     end
     cleanup()

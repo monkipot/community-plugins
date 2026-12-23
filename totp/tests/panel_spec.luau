@@ -378,4 +378,18 @@ t.test("a newer service snapshot shows a reload banner instead of stale data", f
   t.eq(host.findText(host.panelTree, "GitHub · perso") ~= nil, true)
 end)
 
+t.test("a storage mismatch banner shows and unavailable seeds get a caption", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "vault", storageMismatch = true })
+  publish(host, "index", { accounts = INDEX_ROWS })
+  publish(host, "codes", { codes = {}, errors = { [A2] = "keyring_missing" } })
+  t.eq(host.findText(host.panelTree, "panel.storage_mismatch") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "panel.seed_missing") ~= nil, true)
+
+  publish(host, "codes", { codes = { [A1] = "123456" }, errors = {} })
+  t.eq(host.findText(host.panelTree, "panel.seed_missing") == nil, true)
+  t.eq(host.findText(host.panelTree, "panel.storage_mismatch") ~= nil, true)
+end)
+
 return {}
