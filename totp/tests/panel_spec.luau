@@ -6,9 +6,12 @@ local fixtures = require("./support/fixtures")
 local loader = require("./support/loader")
 local sources = require("../_generated/sources")
 
+local A1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+local A2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
 local INDEX_ROWS = {
-  fixtures.account({ id = "a1" }),
-  fixtures.account({ id = "a2", issuer = "GitLab", label = "work", algorithm = "SHA256", digits = 8, period = 60 }),
+  fixtures.account({ id = A1 }),
+  fixtures.account({ id = A2, issuer = "GitLab", label = "work", algorithm = "SHA256", digits = 8, period = 60 }),
 }
 
 local function startPanel(config)
@@ -80,7 +83,7 @@ t.test("the unlocked list shows rows with masked codes and a slot progress bar",
   runtime.call("onOpen")
   publish(host, "lock", { unlocked = true, mode = "vault", error = nil })
   publish(host, "index", { accounts = INDEX_ROWS })
-  publish(host, "codes", { codes = { a1 = "123456", a2 = "12345678" } })
+  publish(host, "codes", { codes = { [A1] = "123456", [A2] = "12345678" } })
 
   t.eq(host.findText(host.panelTree, "GitHub · perso") ~= nil, true)
   t.eq(host.findText(host.panelTree, "GitLab · work") ~= nil, true)
@@ -96,12 +99,12 @@ t.test("the reveal setting shows grouped codes in plain sight", function()
   runtime.call("onOpen")
   publish(host, "lock", { unlocked = true, mode = "vault", error = nil })
   publish(host, "index", { accounts = INDEX_ROWS })
-  publish(host, "codes", { codes = { a1 = "123456", a2 = "12345678" } })
+  publish(host, "codes", { codes = { [A1] = "123456", [A2] = "12345678" } })
   t.eq(host.findText(host.panelTree, "123 456") ~= nil, true)
   t.eq(host.findText(host.panelTree, "1234 5678") ~= nil, true)
   local clicked = nil
   host.walk(host.panelTree, function(node)
-    if node.kind == "row" and node.props.key == "row-a1" then
+    if node.kind == "row" and node.props.key == "row-" .. A1 then
       clicked = node
     end
   end)
@@ -115,10 +118,10 @@ t.test("clicking a row copies the code, confirms and reports to the service", fu
   runtime.call("onOpen")
   publish(host, "lock", { unlocked = true, mode = "vault", error = nil })
   publish(host, "index", { accounts = INDEX_ROWS })
-  publish(host, "codes", { codes = { a1 = "123456" } })
+  publish(host, "codes", { codes = { [A1] = "123456" } })
   local clicked = nil
   host.walk(host.panelTree, function(node)
-    if node.kind == "row" and node.props.key == "row-a1" then
+    if node.kind == "row" and node.props.key == "row-" .. A1 then
       clicked = node
     end
   end)
@@ -129,7 +132,7 @@ t.test("clicking a row copies the code, confirms and reports to the service", fu
   t.eq(host.osdShown[1].value, "••• •••")
   local command = host.state.command
   t.eq(command.action, "copied")
-  t.eq(command.id, "a1")
+  t.eq(command.id, A1)
 end)
 
 t.test("search filters rows and requests generation only for matches", function()
@@ -145,7 +148,7 @@ t.test("search filters rows and requests generation only for matches", function(
   t.eq(host.findText(host.panelTree, "GitHub · perso") ~= nil, true)
   local command = host.state.command
   t.eq(command.action, "generate")
-  t.eq(command.ids, { "a1" })
+  t.eq(command.ids, { A1 })
 end)
 
 t.test("a wrong PIN shows the banner and the error code passes through", function()
@@ -329,18 +332,18 @@ t.test("the export screen shows the QR once ready and copy reports to the servic
   publish(host, "lock", { unlocked = true, mode = "vault", error = nil })
   publish(host, "index", { accounts = INDEX_ROWS })
   publish(host, "codes", { codes = {} })
-  local exportButton = findByKey(host, `export-a1`)
+  local exportButton = findByKey(host, `export-{A1}`)
   t.eq(exportButton ~= nil, true)
   exportButton.props.onClick()
   local command = host.state.command
   t.eq(command.action, "export")
-  t.eq(command.id, "a1")
+  t.eq(command.id, A1)
   t.eq(host.findText(host.panelTree, "panel.export_waiting") ~= nil, true)
 
-  publish(host, "export", { id = "a1", file = "/data/export-a1.png" })
+  publish(host, "export", { id = A1, file = `/data/export-{A1}.png` })
   local images = host.findAll(host.panelTree, "image")
   t.eq(#images, 1)
-  t.eq(images[1].props.path, "/data/export-a1.png")
+  t.eq(images[1].props.path, `/data/export-{A1}.png`)
   t.eq(host.findText(host.panelTree, "panel.export_warning") ~= nil, true)
 
   local copy = findByKey(host, "export-copy")
@@ -348,7 +351,7 @@ t.test("the export screen shows the QR once ready and copy reports to the servic
   copy.props.onClick()
   local copyCommand = host.state.command
   t.eq(copyCommand.action, "export_copy")
-  t.eq(copyCommand.id, "a1")
+  t.eq(copyCommand.id, A1)
 
   publish(host, "export", { cleared = true })
   t.eq(host.findText(host.panelTree, "panel.export_waiting") == nil, true)

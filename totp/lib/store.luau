@@ -9,6 +9,7 @@ M.SCHEMA = 1
 M.INDEX_FILE = "accounts.json"
 
 local STORAGE_MODES = { vault = true, keyring = true }
+local ID_HEX_LEN = 32
 
 function M.empty()
   return { schema = M.SCHEMA, accounts = {} }
@@ -21,6 +22,9 @@ function M.makeRow(fields: any, storage: string?)
   end
   if fields.id == nil or fields.id == "" then
     return nil, err("missing_id", "an index row needs an id")
+  end
+  if #fields.id ~= ID_HEX_LEN or string.match(fields.id, "^%x+$") == nil then
+    return nil, err("invalid_id", `account id "{fields.id}" must be 32 hexadecimal characters`)
   end
   local mode = storage or fields.storage or "vault"
   if not STORAGE_MODES[mode] then

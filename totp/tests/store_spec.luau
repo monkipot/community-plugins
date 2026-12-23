@@ -3,6 +3,14 @@
 local t = require("./support/t")
 local store = require("../lib/store")
 
+local A1 = string.rep("a", 32)
+local A2 = string.rep("b", 32)
+local A3 = string.rep("c", 32)
+local L1 = string.rep("d", 32)
+local E1 = string.rep("e", 32)
+local M1 = string.rep("1", 32)
+local M2 = string.rep("2", 32)
+
 local function row(fields)
   local r, e = store.makeRow(fields, fields.storage)
   if e then
@@ -13,7 +21,7 @@ end
 
 local function alice(fields)
   return row({
-    id = "a1",
+    id = A1,
     type = "TOTP",
     issuer = "Example",
     label = "alice",
@@ -25,7 +33,7 @@ end
 
 local function bob(fields)
   return row({
-    id = "a2",
+    id = A2,
     type = "TOTP",
     issuer = "Example",
     label = "bob",
@@ -36,7 +44,7 @@ local function bob(fields)
   })
 end
 
-local FIXTURE_TEXT = '{"schema":1,"accounts":[{"id":"a1","type":"totp","issuer":"Example","label":"alice","algorithm":"sha1","digits":6,"period":30,"storage":"vault"}]}'
+local FIXTURE_TEXT = '{"schema":1,"accounts":[{"id":"' .. A1 .. '","type":"totp","issuer":"Example","label":"alice","algorithm":"sha1","digits":6,"period":30,"storage":"vault"}]}'
 local FIXTURE_ENCODED = '{"schema":1,"accounts":[]}'
 
 local function fakeDeps(opts)
@@ -82,7 +90,7 @@ local function fakeDeps(opts)
           schema = 1,
           accounts = {
             {
-              id = "a1",
+              id = A1,
               type = "totp",
               issuer = "Example",
               label = "alice",
@@ -108,7 +116,7 @@ end
 
 t.test("makeRow normalizes crypto fields and keeps metadata, without any secret", function()
   local r, e = store.makeRow({
-    id = "a1",
+    id = A1,
     type = "totp",
     issuer = "Example",
     label = "alice",
@@ -121,7 +129,7 @@ t.test("makeRow normalizes crypto fields and keeps metadata, without any secret"
   }, "keyring")
   t.eq(e, nil)
   t.eq(r, {
-    id = "a1",
+    id = A1,
     issuer = "Example",
     label = "alice",
     type = "TOTP",
@@ -136,14 +144,25 @@ t.test("makeRow normalizes crypto fields and keeps metadata, without any secret"
 end)
 
 t.test("makeRow rejects unknown storage, missing id and invalid accounts", function()
-  local _, e1 = store.makeRow({ id = "a1", type = "totp", label = "x" }, "paper")
+  local _, e1 = store.makeRow({ id = A1, type = "totp", label = "x" }, "paper")
   t.eq(e1.code, "invalid_storage")
   local _, e2 = store.makeRow({ type = "totp", label = "x" }, nil)
   t.eq(e2.code, "missing_id")
-  local _, e3 = store.makeRow({ id = "a1", type = "totp", label = "x", digits = 7 }, nil)
+  local _, e3 = store.makeRow({ id = A1, type = "totp", label = "x", digits = 7 }, nil)
   t.eq(e3.code, "invalid_param")
-  local _, e4 = store.makeRow({ id = "a1", type = "hotp", label = "x" }, nil)
+  local _, e4 = store.makeRow({ id = A1, type = "hotp", label = "x" }, nil)
   t.eq(e4.code, "missing_counter")
+end)
+
+t.test("makeRow rejects ids that are not 32 hexadecimal characters", function()
+  local _, e1 = store.makeRow({ id = "../../.bashrc", type = "totp", label = "x" }, nil)
+  t.eq(e1.code, "invalid_id")
+  local _, e2 = store.makeRow({ id = string.rep("a", 31), type = "totp", label = "x" }, nil)
+  t.eq(e2.code, "invalid_id")
+  local _, e3 = store.makeRow({ id = string.rep("g", 32), type = "totp", label = "x" }, nil)
+  t.eq(e3.code, "invalid_id")
+  local r = store.makeRow({ id = string.rep("F", 32), type = "totp", label = "x" }, nil)
+  t.eq(r ~= nil, true)
 end)
 
 t.test("add appends immutably and rejects duplicate ids and issuer-label pairs", function()
@@ -157,7 +176,7 @@ t.test("add appends immutably and rejects duplicate ids and issuer-label pairs",
   local bobRow = bob()
   local _, e3 = store.add(index2, bobRow)
   t.eq(e3, nil)
-  local relabeled = row({ id = "a3", type = "TOTP", issuer = "EXAMPLE", label = "ALICE", algorithm = "SHA1", digits = 6, period = 30 })
+  local relabeled = row({ id = A3, type = "TOTP", issuer = "EXAMPLE", label = "ALICE", algorithm = "SHA1", digits = 6, period = 30 })
   local _, e4 = store.add(index2, relabeled)
   t.eq(e4.code, "duplicate_account")
 end)
@@ -166,28 +185,28 @@ t.test("remove drops one row and reports whether it existed", function()
   local index = store.empty()
   local index2 = store.add(index, alice())
   local index3 = store.add(index2, bob())
-  local index4, found = store.remove(index3, "a1")
+  local index4, found = store.remove(index3, A1)
   t.eq(found, true)
   t.eq(#index4.accounts, 1)
-  t.eq(index4.accounts[1].id, "a2")
+  t.eq(index4.accounts[1].id, A2)
   local _, found2 = store.remove(index4, "zz")
   t.eq(found2, false)
 end)
 
 t.test("move swaps neighbors and renumbers the manual order", function()
   local index = store.empty()
-  local carol = row({ id = "a3", type = "TOTP", issuer = "Zeta", label = "c", algorithm = "SHA1", digits = 6, period = 30 })
+  local carol = row({ id = A3, type = "TOTP", issuer = "Zeta", label = "c", algorithm = "SHA1", digits = 6, period = 30 })
   local i1 = store.add(index, alice())
   local i2 = store.add(i1, bob())
   local i3 = store.add(i2, carol)
-  local moved, found = store.move(i3, "a3", -1)
+  local moved, found = store.move(i3, A3, -1)
   t.eq(found, true)
-  t.eq(moved.accounts[2].id, "a3")
+  t.eq(moved.accounts[2].id, A3)
   t.eq(moved.accounts[2].order, 2)
-  t.eq(moved.accounts[3].id, "a2")
-  local same, found2 = store.move(moved, "a3", -1)
+  t.eq(moved.accounts[3].id, A2)
+  local same, found2 = store.move(moved, A3, -1)
   t.eq(found2, true)
-  t.eq(same.accounts[1].id, "a3")
+  t.eq(same.accounts[1].id, A3)
   local _, found3 = store.move(i3, "zz", 1)
   t.eq(found3, false)
 end)
@@ -196,36 +215,36 @@ t.test("move does not mutate the rows of the original index", function()
   local index = store.empty()
   local i1 = store.add(index, alice())
   local i2 = store.add(i1, bob())
-  local moved = store.move(i2, "a2", -1)
-  t.eq(moved.accounts[1].id, "a2")
+  local moved = store.move(i2, A2, -1)
+  t.eq(moved.accounts[1].id, A2)
   t.eq(moved.accounts[1].order, 1)
   t.eq(moved.accounts[2].order, 2)
-  t.eq(i2.accounts[1].id, "a1")
+  t.eq(i2.accounts[1].id, A1)
   t.eq(i2.accounts[2].order, 1)
   t.eq(i2.accounts[1].order, nil)
 end)
 
 t.test("sortedForDisplay supports issuer, recent and manual modes", function()
   local index = store.empty()
-  local late = row({ id = "l1", type = "TOTP", issuer = "Zulu", label = "late", algorithm = "SHA1", digits = 6, period = 30, lastUsedAt = 100 })
-  local early = row({ id = "e1", type = "TOTP", issuer = "Alpha", label = "early", algorithm = "SHA1", digits = 6, period = 30, lastUsedAt = 5 })
+  local late = row({ id = L1, type = "TOTP", issuer = "Zulu", label = "late", algorithm = "SHA1", digits = 6, period = 30, lastUsedAt = 100 })
+  local early = row({ id = E1, type = "TOTP", issuer = "Alpha", label = "early", algorithm = "SHA1", digits = 6, period = 30, lastUsedAt = 5 })
   local i1 = store.add(index, late)
   local i2 = store.add(i1, early)
   local byIssuer = store.sortedForDisplay(i2, "issuer")
-  t.eq(byIssuer[1].id, "e1")
-  t.eq(byIssuer[2].id, "l1")
+  t.eq(byIssuer[1].id, E1)
+  t.eq(byIssuer[2].id, L1)
   local byRecent = store.sortedForDisplay(i2, "recent")
-  t.eq(byRecent[1].id, "l1")
+  t.eq(byRecent[1].id, L1)
   local manualIndex = store.empty()
-  local first = row({ id = "m1", type = "TOTP", issuer = "Zulu", label = "a", algorithm = "SHA1", digits = 6, period = 30, order = 0 })
-  local second = row({ id = "m2", type = "TOTP", issuer = "Alpha", label = "b", algorithm = "SHA1", digits = 6, period = 30, order = 1 })
+  local first = row({ id = M1, type = "TOTP", issuer = "Zulu", label = "a", algorithm = "SHA1", digits = 6, period = 30, order = 0 })
+  local second = row({ id = M2, type = "TOTP", issuer = "Alpha", label = "b", algorithm = "SHA1", digits = 6, period = 30, order = 1 })
   local m1 = store.add(manualIndex, second)
   local m2 = store.add(m1, first)
   local byManual = store.sortedForDisplay(m2, "manual")
-  t.eq(byManual[1].id, "m1")
-  t.eq(byManual[2].id, "m2")
+  t.eq(byManual[1].id, M1)
+  t.eq(byManual[2].id, M2)
   local fallback = store.sortedForDisplay(i2, nil)
-  t.eq(fallback[1].id, "e1")
+  t.eq(fallback[1].id, E1)
 end)
 
 t.test("load returns an empty index when the file is missing", function()
@@ -259,7 +278,7 @@ t.test("load counts rows it drops", function()
     return {
       schema = 1,
       accounts = {
-        { id = "ok", type = "totp", issuer = "A", label = "x", algorithm = "sha1", digits = 6, period = 30, storage = "vault" },
+        { id = A1, type = "totp", issuer = "A", label = "x", algorithm = "sha1", digits = 6, period = 30, storage = "vault" },
         { id = "bad", type = "totp", label = "y", digits = 7, storage = "vault" },
       },
     }, nil
@@ -271,6 +290,26 @@ t.test("load counts rows it drops", function()
   end)
   t.eq(result.dropped, 1)
   t.eq(#result.index.accounts, 1)
+end)
+
+t.test("load drops rows whose id could escape the data dir", function()
+  local deps = fakeDeps()
+  deps.jsonDecode = function()
+    return {
+      schema = 1,
+      accounts = {
+        { id = A1, type = "totp", issuer = "A", label = "x", algorithm = "sha1", digits = 6, period = 30, storage = "vault" },
+        { id = "../../.bashrc", type = "totp", issuer = "B", label = "y", algorithm = "sha1", digits = 6, period = 30, storage = "vault" },
+      },
+    }, nil
+  end
+  deps.files["/data/accounts.json"] = FIXTURE_TEXT
+  local result
+  store.load(deps, function(index, e, dropped)
+    result = { index = index, dropped = dropped }
+  end)
+  t.eq(result.dropped, 1)
+  t.eq(result.index.accounts[1].id, A1)
 end)
 
 t.test("load rejects corrupt JSON, bad structure and future schemas", function()

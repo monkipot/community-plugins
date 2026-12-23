@@ -9,8 +9,9 @@ local fixtures = require("./support/fixtures")
 local SEED = "JBSWY3DPEHPK3PXP"
 local SALT = string.rep("ab", 16)
 local IV = string.rep("cd", 16)
-local PAYLOAD = '{"a1":"' .. SEED .. '"}'
-local ACCOUNTS_JSON = '{"schema":1,"accounts":[{"id":"a1","type":"totp","issuer":"Example","label":"alice","algorithm":"sha1","digits":6,"period":30,"storage":"vault"}]}'
+local A1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+local PAYLOAD = '{"' .. A1 .. '":"' .. SEED .. '"}'
+local ACCOUNTS_JSON = '{"schema":1,"accounts":[{"id":"' .. A1 .. '","type":"totp","issuer":"Example","label":"alice","algorithm":"sha1","digits":6,"period":30,"storage":"vault"}]}'
 
 local DERIVED_OK = fixtures.hexOf(fixtures.seqBytes(64))
 local ARGON2_OK = fixtures.argon2Line(fixtures.seqBytes(64))
@@ -328,11 +329,11 @@ t.test("unlock with the right PIN unlocks, resolves codes, idle locks, exit purg
   local host, runtime = startService(nil, { ["/data/accounts.json"] = ACCOUNTS_JSON })
   startUnlocked(host, runtime)
 
-  host.command({ action = "generate", ids = { "a1" } })
+  host.command({ action = "generate", ids = { A1 } })
   host.drain("umask", { exitCode = 0 })
   host.drain("chmod", { exitCode = 0 })
   t.eq(host.finish("oathtool", { exitCode = 0, stdout = "123456\n" }), true)
-  t.eq(host.state.codes.codes, { a1 = "123456" })
+  t.eq(host.state.codes.codes, { [A1] = "123456" })
 
   t.eq(#host.idleWatches, 1)
   t.eq(host.idleWatches[1].seconds, 300)
@@ -348,18 +349,18 @@ end)
 t.test("copied schedules an erase that clears only an unchanged clipboard", function()
   local host, runtime = startService({ clipboard_clear_seconds = 10 }, { ["/data/accounts.json"] = ACCOUNTS_JSON })
   startUnlocked(host, runtime)
-  host.command({ action = "generate", ids = { "a1" } })
+  host.command({ action = "generate", ids = { A1 } })
   host.drain("umask", { exitCode = 0 })
   host.drain("chmod", { exitCode = 0 })
   t.eq(host.finish("oathtool", { exitCode = 0, stdout = "123456\n" }), true)
 
-  host.command({ action = "copied", id = "a1" })
+  host.command({ action = "copied", id = A1 })
   host.clock += 10_000
   host.clipboard = "something else"
   runtime.call("update")
   t.eq(host.clipboard, "something else")
   host.clipboard = "123456"
-  host.command({ action = "copied", id = "a1" })
+  host.command({ action = "copied", id = A1 })
   host.clock += 10_000
   runtime.call("update")
   t.eq(host.clipboard, "")

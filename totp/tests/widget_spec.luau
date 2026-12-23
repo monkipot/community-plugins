@@ -7,8 +7,8 @@ local sources = require("../_generated/sources")
 local fixtures = require("./support/fixtures")
 
 local INDEX_ROWS = {
-  fixtures.account({ id = "a1" }),
-  fixtures.account({ id = "a2", issuer = "GitLab", label = "work", algorithm = "SHA256", digits = 8, period = 60 }),
+  fixtures.account({ id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }),
+  fixtures.account({ id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", issuer = "GitLab", label = "work", algorithm = "SHA256", digits = 8, period = 60 }),
 }
 
 local function startWidget(initialState, config)

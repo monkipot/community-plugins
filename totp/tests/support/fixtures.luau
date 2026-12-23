@@ -69,7 +69,7 @@ end
 
 function M.account(overrides)
   local row = {
-    id = "a1",
+    id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     type = "TOTP",
     issuer = "GitHub",
     label = "perso",
