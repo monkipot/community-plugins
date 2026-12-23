@@ -513,4 +513,30 @@ t.test("an unreadable index shows a blocking banner and disables import", functi
   t.eq(findByKey(host, "open-import").props.enabled, true)
 end)
 
+t.test("a weak creation pin shows a dedicated banner", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = false, mode = "vault", vaultMissing = true, error = "weak_pin" })
+  t.eq(host.findText(host.panelTree, "panel.weak_pin") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "panel.create") ~= nil, true)
+  t.eq(host.findText(host.panelTree, "panel.unlock") == nil, true)
+end)
+
+t.test("a short numeric creation pin warns without blocking", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = false, mode = "vault", vaultMissing = true, error = nil })
+  local inputs = host.findAll(host.panelTree, "input")
+  t.eq(host.findText(host.panelTree, "panel.short_numeric_pin") == nil, true)
+
+  inputs[1].props.onChange("12345678")
+  t.eq(host.findText(host.panelTree, "panel.short_numeric_pin") ~= nil, true)
+
+  host.findAll(host.panelTree, "input")[1].props.onChange("abcdefgh")
+  t.eq(host.findText(host.panelTree, "panel.short_numeric_pin") == nil, true)
+
+  host.findAll(host.panelTree, "input")[1].props.onChange("123456789012345")
+  t.eq(host.findText(host.panelTree, "panel.short_numeric_pin") == nil, true)
+end)
+
 return {}

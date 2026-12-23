@@ -86,7 +86,7 @@ t.test("a fresh install publishes vault_missing and the first PIN creates the va
   t.eq(host.state.lock.unlocked, false)
   t.eq(host.state.lock.vaultMissing, true)
 
-  host.command({ action = "unlock", pin = "12345678" })
+  host.command({ action = "unlock", pin = "pin-12345678" })
   host.drain("umask", { exitCode = 0 })
   t.eq(host.finish("rand", { exitCode = 0, stdout = SALT }), true)
   t.eq(host.finish("rand", { exitCode = 0, stdout = IV }), true)

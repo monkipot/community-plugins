@@ -149,7 +149,7 @@ t.test("tagsEqual compares in constant time and rejects length mismatches", func
   t.eq(vault.tagsEqual(nil, tag), false)
   local wrongPin = false
   local saveDeps = fakeDeps()
-  vault.save(saveDeps, "12345678", "{}", function() end)
+  vault.save(saveDeps, "pin-12345678", "{}", function() end)
   local blob = saveDeps.files["/data/vault.enc"]
   local deps = fakeDeps({ argon2Out = ARGON2_WRONG })
   deps.files["/data/vault.enc"] = blob
@@ -236,7 +236,7 @@ end)
 t.test("save assembles header, ciphertext and tag, installs through renames, and cleans up", function()
   local deps = fakeDeps()
   local result
-  vault.save(deps, "12345678", '{"a":"JBSWY3DPEHPK3PXP"}', function(e)
+  vault.save(deps, "pin-12345678", '{"a":"JBSWY3DPEHPK3PXP"}', function(e)
     result = { err = e }
   end)
   t.eq(result.err, nil)
@@ -266,7 +266,7 @@ t.test("save rejects a missing PIN or dependency before any side effect", functi
   t.eq(result.code, "missing_pin")
   local deps2 = fakeDeps({ commandExists = false })
   local result2
-  vault.save(deps2, "12345678", "{}", function(e)
+  vault.save(deps2, "pin-12345678", "{}", function(e)
     result2 = e
   end)
   t.eq(result2.code, "missing_dependency")
@@ -287,7 +287,7 @@ t.test("save fails closed on rand, derive, encrypt or mac failures", function()
   for _, case in cases do
     local deps = fakeDeps(case.opts)
     local result
-    vault.save(deps, "12345678", "{}", function(e)
+    vault.save(deps, "pin-12345678", "{}", function(e)
       result = e
     end)
     t.eq(result.code, case.code)
@@ -299,9 +299,9 @@ end)
 
 t.test("save keeps the previous generation in the backup file", function()
   local deps = fakeDeps()
-  vault.save(deps, "12345678", '{"a":"JBSWY3DPEHPK3PXP"}', function() end)
+  vault.save(deps, "pin-12345678", '{"a":"JBSWY3DPEHPK3PXP"}', function() end)
   local first = deps.files["/data/vault.enc"]
-  vault.save(deps, "12345678", '{"b":"GEZDGNBVGY3TQOJQ"}', function(e)
+  vault.save(deps, "pin-12345678", '{"b":"GEZDGNBVGY3TQOJQ"}', function(e)
     t.eq(e, nil)
   end)
   t.eq(deps.files["/data/vault.enc.bak"], first)
@@ -314,13 +314,13 @@ end)
 
 t.test("load round-trips a vault produced by save", function()
   local saveDeps = fakeDeps()
-  vault.save(saveDeps, "12345678", '{"a":"JBSWY3DPEHPK3PXP"}', function() end)
+  vault.save(saveDeps, "pin-12345678", '{"a":"JBSWY3DPEHPK3PXP"}', function() end)
   local blob = saveDeps.files["/data/vault.enc"]
 
   local deps = fakeDeps()
   deps.files["/data/vault.enc"] = blob
   local result
-  vault.load(deps, "12345678", function(payload, e)
+  vault.load(deps, "pin-12345678", function(payload, e)
     result = { payload = payload, err = e }
   end)
   t.eq(result.err, nil)
@@ -330,7 +330,7 @@ end)
 
 t.test("load rejects a wrong PIN at the MAC step without decrypting", function()
   local saveDeps = fakeDeps()
-  vault.save(saveDeps, "12345678", "{}", function() end)
+  vault.save(saveDeps, "pin-12345678", "{}", function() end)
   local blob = saveDeps.files["/data/vault.enc"]
 
   local deps = fakeDeps({ argon2Out = ARGON2_WRONG })
@@ -355,7 +355,7 @@ t.test("load fails before any process on a corrupt or missing vault", function()
   local deps = fakeDeps()
   deps.files["/data/vault.enc"] = "garbage"
   local result
-  vault.load(deps, "12345678", function(_, e)
+  vault.load(deps, "pin-12345678", function(_, e)
     result = e
   end)
   t.eq(result.code, "invalid_format")
@@ -363,7 +363,7 @@ t.test("load fails before any process on a corrupt or missing vault", function()
 
   local deps2 = fakeDeps()
   local result2
-  vault.load(deps2, "12345678", function(_, e)
+  vault.load(deps2, "pin-12345678", function(_, e)
     result2 = e
   end)
   t.eq(result2.code, "vault_missing")
@@ -371,14 +371,14 @@ end)
 
 t.test("load falls back to the backup generation of an unreadable vault", function()
   local saveDeps = fakeDeps()
-  vault.save(saveDeps, "12345678", '{"a":"JBSWY3DPEHPK3PXP"}', function() end)
+  vault.save(saveDeps, "pin-12345678", '{"a":"JBSWY3DPEHPK3PXP"}', function() end)
   local blob = saveDeps.files["/data/vault.enc"]
 
   local deps = fakeDeps()
   deps.files["/data/vault.enc"] = "GARBAGE"
   deps.files["/data/vault.enc.bak"] = blob
   local result
-  vault.load(deps, "12345678", function(payload, e, keys, recovered)
+  vault.load(deps, "pin-12345678", function(payload, e, keys, recovered)
     result = { payload = payload, err = e, recovered = recovered }
   end)
   t.eq(result.err, nil)
@@ -395,13 +395,13 @@ end)
 
 t.test("load recovers a missing vault from the backup and reports no backup when fine", function()
   local saveDeps = fakeDeps()
-  vault.save(saveDeps, "12345678", "{}", function() end)
+  vault.save(saveDeps, "pin-12345678", "{}", function() end)
   local blob = saveDeps.files["/data/vault.enc"]
 
   local deps = fakeDeps()
   deps.files["/data/vault.enc.bak"] = blob
   local result
-  vault.load(deps, "12345678", function(payload, e, _keys, recovered)
+  vault.load(deps, "pin-12345678", function(payload, e, _keys, recovered)
     result = { payload = payload, err = e, recovered = recovered }
   end)
   t.eq(result.err, nil)
@@ -411,7 +411,7 @@ t.test("load recovers a missing vault from the backup and reports no backup when
   deps2.files["/data/vault.enc"] = blob
   deps2.files["/data/vault.enc.bak"] = "JUNK"
   local result2
-  vault.load(deps2, "12345678", function(payload, e, _keys, recovered)
+  vault.load(deps2, "pin-12345678", function(payload, e, _keys, recovered)
     result2 = { payload = payload, err = e, recovered = recovered }
   end)
   t.eq(result2.err, nil)
@@ -422,7 +422,7 @@ t.test("load recovers a missing vault from the backup and reports no backup when
   deps3.files["/data/vault.enc"] = "GARBAGE"
   deps3.files["/data/vault.enc.bak"] = "ALSO-GARBAGE"
   local result3
-  vault.load(deps3, "12345678", function(_, e)
+  vault.load(deps3, "pin-12345678", function(_, e)
     result3 = e
   end)
   t.eq(result3.code, "invalid_format")
@@ -449,12 +449,12 @@ end)
 
 t.test("load fails closed when files cannot be written", function()
   local saveDeps = fakeDeps()
-  vault.save(saveDeps, "12345678", "{}", function() end)
+  vault.save(saveDeps, "pin-12345678", "{}", function() end)
   local blob = saveDeps.files["/data/vault.enc"]
   local deps = fakeDeps({ writeOk = false })
   deps.files["/data/vault.enc"] = blob
   local result
-  vault.load(deps, "12345678", function(_, e)
+  vault.load(deps, "pin-12345678", function(_, e)
     result = e
   end)
   t.eq(result.code, "write_failed")
@@ -489,7 +489,7 @@ t.test("load refuses a forged header before launching any process", function()
   local deps = fakeDeps()
   deps.files["/data/vault.enc"] = header .. CIPHERTEXT .. TAG
   local result
-  vault.load(deps, "12345678", function(_, e)
+  vault.load(deps, "pin-12345678", function(_, e)
     result = e
   end)
   t.eq(result.code, "auth_failed")
@@ -520,6 +520,24 @@ t.test("a PIN with newlines, null bytes or over 128 characters is refused", func
   end)
   t.eq(result.code, "pin_invalid_chars")
   t.eq(#loadDeps.calls.argvs, 0)
+end)
+
+t.test("the pin length is bounded: 8 as the floor, 128 as the ceiling", function()
+  local deps = fakeDeps()
+  vault.save(deps, "12345678", "{}", function(e)
+    t.eq(e, nil)
+  end)
+  t.eq(deps.files["/data/vault.enc"] ~= nil, true)
+
+  vault.save(fakeDeps(), string.rep("a", 129), "{}", function(e)
+    t.eq(e.code, "pin_too_long")
+  end)
+
+  local deps2 = fakeDeps()
+  vault.save(deps2, string.rep("a", 128), "{}", function(e)
+    t.eq(e, nil)
+  end)
+  t.eq(deps2.files["/data/vault.enc"] ~= nil, true)
 end)
 
 return {}

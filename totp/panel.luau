@@ -174,6 +174,8 @@ local function pinScreen()
   if lock ~= nil and lock.error ~= nil and lock.error ~= "vault_missing" then
     if lock.error == "auth_failed" then
       table.insert(children, parts.banner("error", "alert-circle", tr("panel.wrong_pin"), nil, "pin-error"))
+    elseif lock.error == "weak_pin" then
+      table.insert(children, parts.banner("error", "shield", tr("panel.weak_pin"), nil, "pin-error"))
     elseif lock.error == "pin_throttled" then
       table.insert(children, parts.banner("error", "timer", tr("panel.pin_throttled", { n = lock.retryAfter }), nil, "pin-error"))
     else
@@ -236,6 +238,9 @@ local function pinScreen()
   )))
   if creating then
     table.insert(children, parts.caption(tr("panel.create_hint")))
+    if string.match(ctx.draft, "^%d+$") ~= nil and #ctx.draft < 12 then
+      table.insert(children, parts.caption(tr("panel.short_numeric_pin"), "error"))
+    end
   end
   return parts.card(children, { key = "pin", gap = 10 })
 end
