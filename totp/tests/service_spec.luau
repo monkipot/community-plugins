@@ -576,6 +576,57 @@ t.test("onIpc never lets a payload override the action", function()
   t.eq(host.state.lock.unlocked, false)
 end)
 
+t.test("onIpc refuses everything outside the safe allowlist", function()
+  local host, runtime = startService()
+  runtime.call("onIpc", "unlock", '{"pin":"0000"}')
+  runtime.call("onIpc", "add", '{"issuer":"Evil","label":"x","seed":"' .. SEED .. '"}')
+  runtime.call("onIpc", "import", '{"file":"/data/import-1.tmp"}')
+  runtime.call("onIpc", "import_confirm", '{"batch":1}')
+
+  t.eq(#host.processes, 0)
+  t.eq(host.files["/data/vault.enc"], nil)
+  t.eq(#host.state.index.accounts, 0)
+  local refused = 0
+  for _, line in host.logs do
+    if string.find(line, "IPC action refused", 1, true) then
+      refused += 1
+    end
+  end
+  t.eq(refused, 4)
+
+  runtime.call("onIpc", "panel", '{"open":true}')
+  t.eq(host.state.lock ~= nil, true)
+  runtime.call("onIpc", "lock", "{}")
+  t.eq(host.state.lock.unlocked, false)
+end)
+
+t.test("onIpc generate only reaches ids present in the index", function()
+  local host, runtime = startService({ storage_mode = "keyring" }, {
+    ["/data/accounts.json"] = '{"schema":1,"accounts":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","type":"totp","issuer":"GitHub","label":"alice","algorithm":"sha1","digits":6,"period":30,"storage":"keyring"}]}',
+  })
+  local parts = {}
+  for i = 1, 200 do
+    table.insert(parts, `"{string.format("%032d", i)}"`)
+  end
+  table.insert(parts, '"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"')
+  runtime.call("onIpc", "generate", '{"ids":[' .. table.concat(parts, ",") .. "]}")
+
+  local sawIndex = false
+  local foreign = 0
+  for _, process in host.processes do
+    local hay = table.concat(process.argv, " ")
+    if string.find(hay, "secret-tool lookup", 1, true) then
+      if string.find(hay, "aaaaaaaa", 1, true) then
+        sawIndex = true
+      else
+        foreign += 1
+      end
+    end
+  end
+  t.eq(sawIndex, true)
+  t.eq(foreign, 0)
+end)
+
 t.test("a double import_confirm applies the batch only once", function()
   local host = startService({ storage_mode = "keyring" })
   host.files["/data/import-1.tmp"] = "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"

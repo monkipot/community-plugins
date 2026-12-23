@@ -554,6 +554,9 @@ end
 
 local TEMP_PREFIXES = { "totp-seed-", "keyring-seed-", "vault-", "export-", "accounts-new", "import-" }
 
+local IPC_ACTIONS = { panel = true, generate = true, lock = true, export_close = true }
+local IPC_IDS_MAX = 64
+
 local function sweepTempFiles()
   local dir = noctalia.pluginDataDir()
   local entries = noctalia.listDir(dir)
@@ -572,6 +575,10 @@ local function sweepTempFiles()
 end
 
 function onIpc(event, payload)
+  if not IPC_ACTIONS[event] then
+    noctalia.log(`totp: IPC action refused: {event}`)
+    return
+  end
   local command = {}
   if type(payload) == "string" and payload ~= "" then
     local decoded = noctalia.json.decode(payload)
@@ -580,6 +587,18 @@ function onIpc(event, payload)
         command[k] = v
       end
     end
+  end
+  if event == "generate" then
+    local ids = {}
+    for _, id in command.ids or {} do
+      if #ids >= IPC_IDS_MAX then
+        break
+      end
+      if rowsById[id] ~= nil then
+        table.insert(ids, id)
+      end
+    end
+    command.ids = ids
   end
   command.action = event
   onCommand(command)
