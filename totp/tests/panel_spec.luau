@@ -500,4 +500,17 @@ t.test("a partial migration preview shows the remaining-batches caption", functi
   t.eq(host.findText(host.panelTree, "panel.import_partial") == nil, true)
 end)
 
+t.test("an unreadable index shows a blocking banner and disables import", function()
+  local host, runtime = startPanel()
+  runtime.call("onOpen")
+  publish(host, "lock", { unlocked = true, mode = "keyring", indexError = true })
+  publish(host, "index", { accounts = {} })
+  t.eq(host.findText(host.panelTree, "panel.index_error") ~= nil, true)
+  t.eq(findByKey(host, "open-import").props.enabled, false)
+
+  publish(host, "lock", { unlocked = true, mode = "keyring" })
+  t.eq(host.findText(host.panelTree, "panel.index_error") == nil, true)
+  t.eq(findByKey(host, "open-import").props.enabled, true)
+end)
+
 return {}

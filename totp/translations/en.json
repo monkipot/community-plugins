@@ -47,6 +47,7 @@
     "import_duplicates": "{n} already present (skipped)",
     "import_rejected": "{n} not importable",
     "reload_needed": "The plugin was updated. Close and reopen this panel.",
+    "index_error": "The account index is unreadable. Adding, importing and removing are disabled to protect your data. Restart the plugin or fix the file.",
     "export_title": "Export account",
     "export_warning": "This QR code and URI contain your secret. Anyone who sees them can generate your codes.",
     "export_copy": "Copy the otpauth:// URI",

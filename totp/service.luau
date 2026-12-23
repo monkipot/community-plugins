@@ -61,6 +61,7 @@ local function publishLock(errorCode: string?, extra)
     error = errorCode,
     vaultMissing = vaultMissing,
     storageMismatch = storageMismatch,
+    indexError = not indexLoaded,
   }
   if extra ~= nil then
     for k, v in extra do
@@ -68,6 +69,14 @@ local function publishLock(errorCode: string?, extra)
     end
   end
   state.publish(state.LOCK, snapshot)
+end
+
+local function requireIndexLoaded(action: string): boolean
+  if indexLoaded then
+    return true
+  end
+  noctalia.log(`totp: {action} refused, the account index is unreadable`)
+  return false
 end
 
 local function publishIndex()
@@ -268,6 +277,9 @@ local function addAccount(command)
     noctalia.log("totp: add ignored while locked")
     return
   end
+  if not requireIndexLoaded("add") then
+    return
+  end
   local seed = command.seed
   if seed == nil or seed == "" then
     noctalia.log("totp: add ignored, no seed")
@@ -330,6 +342,9 @@ local function removeAccount(id: string?)
   if id == nil then
     return
   end
+  if not requireIndexLoaded("remove") then
+    return
+  end
   local row = rowsById[id]
   local next, found = store.remove(index, id)
   if not found then
@@ -358,6 +373,9 @@ end
 
 local function moveAccount(id: string?, delta: any)
   if id == nil or type(delta) ~= "number" then
+    return
+  end
+  if not requireIndexLoaded("move") then
     return
   end
   local next, found = store.move(index, id, delta)
@@ -575,7 +593,9 @@ local function onCommand(command)
   elseif action == "lock" then
     lock()
   elseif action == "import" then
-    importSession.stage(command.file)
+    if requireIndexLoaded("import") then
+      importSession.stage(command.file)
+    end
   elseif action == "export" then
     exportSession.start(command.id)
   elseif action == "export_copy" then

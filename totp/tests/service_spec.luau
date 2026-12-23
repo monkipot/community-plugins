@@ -368,16 +368,12 @@ t.test("a failed index load blocks index writes for the session", function()
     end
   end
   t.eq(sawLoadFailure, true)
+  t.eq(host.state.lock.indexError, true)
 
   host.command({ action = "add", issuer = "GitHub", label = "perso", type = "totp", seed = SEED })
-  t.eq(host.finish("rand", { exitCode = 0, stdout = string.rep("11", 16) }), true)
-  host.drain("umask", { exitCode = 0 })
-  host.drain("chmod", { exitCode = 0 })
-  t.eq(host.finish("secret-tool store", { exitCode = 0 }), true)
-  host.drain("chmod", { exitCode = 0 })
-  host.drain("oathtool", { exitCode = 0, stdout = "123456\n" })
-
-  t.eq(#host.state.index.accounts, 1)
+  t.eq(host.finish("rand", { exitCode = 0, stdout = string.rep("11", 16) }), false)
+  t.eq(#host.state.index.accounts, 0)
+  t.eq(#host.processes, 0)
   t.eq(host.files["/data/accounts.json"], "{broken")
   t.eq(host.files["/data/accounts-new.tmp"], nil)
 end)
@@ -914,6 +910,32 @@ t.test("a multi-batch migration preview warns and still imports on confirm", fun
   host.drain("chmod", { exitCode = 0 })
   t.eq(host.state.import_preview.done, true)
   t.eq(#host.state.index.accounts, 1)
+end)
+
+t.test("a corrupted index is announced and blocks every write action", function()
+  local host = startService({ storage_mode = "keyring" }, { ["/data/accounts.json"] = "{broken" })
+  t.eq(host.state.lock.indexError, true)
+
+  host.command({ action = "add", issuer = "X", label = "y", type = "totp", seed = SEED })
+  t.eq(#host.state.index.accounts, 0)
+  t.eq(#host.processes, 0)
+
+  host.files["/data/import-5.tmp"] = "otpauth://totp/GitHub:alice?secret=" .. SEED .. "&issuer=GitHub"
+  host.command({ action = "import", file = "/data/import-5.tmp" })
+  t.eq(host.state.import_preview, nil)
+  t.eq(host.files["/data/import-5.tmp"], "otpauth://totp/GitHub:alice?secret=" .. SEED .. "&issuer=GitHub")
+
+  host.command({ action = "remove", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
+  host.command({ action = "move", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", delta = 1 })
+  t.eq(#host.state.index.accounts, 0)
+
+  local refusals = 0
+  for _, line in host.logs do
+    if string.find(line, "the account index is unreadable", 1, true) then
+      refusals += 1
+    end
+  end
+  t.eq(refusals, 4)
 end)
 
 return {}

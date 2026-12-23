@@ -97,7 +97,7 @@ local function submitPin()
   state.send("unlock", { pin = ctx.draft })
 end
 
-local function headerRow(count: number)
+local function headerRow(count: number, importEnabled: boolean)
   return ui.row({ gap = 8, align = "center" }, parts.nodes(
     ui.glyph({ name = "key", size = 18, color = "primary" }),
     parts.title(tr("panel.title"), { flexGrow = 1 }),
@@ -106,6 +106,7 @@ local function headerRow(count: number)
       key = "open-import",
       glyph = "download",
       variant = "ghost",
+      enabled = importEnabled,
       tooltip = tr("panel.import_title"),
       onClick = function()
         ctx.screen = "import"
@@ -342,13 +343,16 @@ function render()
     table.insert(body, parts.card({ parts.caption(tr("panel.starting")) }, { key = "starting" }))
   else
     local rows = filteredRows()
+    if lock ~= nil and lock.indexError == true then
+      table.insert(body, parts.banner("error", "alert-circle", tr("panel.index_error"), nil, "index-error"))
+    end
     if lock ~= nil and lock.created == true then
       table.insert(body, parts.banner("success", "shield-check", tr("panel.vault_created"), nil, "vault-created"))
     end
     if lock ~= nil and lock.storageMismatch == true then
       table.insert(body, parts.banner("warning", "warning", tr("panel.storage_mismatch"), nil, "storage-mismatch"))
     end
-    table.insert(body, headerRow(#rows))
+    table.insert(body, headerRow(#rows, lock == nil or lock.indexError ~= true))
     table.insert(body, searchRow())
     local content = {}
     if #rows == 0 then
