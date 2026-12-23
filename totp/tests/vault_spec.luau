@@ -50,7 +50,7 @@ local function fakeDeps(opts)
     end,
     rename = function(from, to)
       table.insert(d.calls.renames, { from = from, to = to })
-      if d.files[from] == nil then
+      if opts.failRenameFrom == from or d.files[from] == nil then
         return false
       end
       d.files[to] = d.files[from]
@@ -538,6 +538,19 @@ t.test("the pin length is bounded: 8 as the floor, 128 as the ceiling", function
     t.eq(e, nil)
   end)
   t.eq(deps2.files["/data/vault.enc"] ~= nil, true)
+end)
+
+t.test("save fails closed when backing up the previous vault fails", function()
+  local deps = fakeDeps({ failRenameFrom = "/data/vault.enc" })
+  deps.files["/data/vault.enc"] = "PREVIOUS"
+  local result
+  vault.save(deps, "pin-12345678", "{}", function(e)
+    result = e
+  end)
+  t.eq(result ~= nil and result.code == "write_failed", true)
+  t.eq(deps.files["/data/vault.enc"], "PREVIOUS")
+  t.eq(deps.files["/data/vault.enc.bak"], nil)
+  t.eq(#deps.calls.renames, 1)
 end)
 
 return {}

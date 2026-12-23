@@ -342,7 +342,10 @@ local function seal(deps, p, saltHex: string, ivHex: string, keys: any, payloadT
               callback(secureErr3)
               return
             end
-            deps.rename(p.vault, p.backup)
+            if not deps.rename(p.vault, p.backup) and deps.readFile(p.vault) ~= nil then
+              callback(err("write_failed", "failed to back up the previous vault"))
+              return
+            end
             if not deps.rename(p.new, p.vault) then
               callback(err("write_failed", "failed to install the vault file"))
               return
