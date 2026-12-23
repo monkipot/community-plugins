@@ -103,7 +103,7 @@ end)
 
 t.test("normalize validates every candidate independently", function()
   local normalized = import.normalize({
-    { type = "totp", issuer = "A", label = "x", secret = "jbsw y3dp", digits = "6" },
+    { type = "totp", issuer = "A", label = "x", secret = "jbsw y3dp ehpk 3pxp", digits = "6" },
     { type = "totp", issuer = "B", label = "y", secret = "!!bad!!" },
     { type = "hotp", issuer = "C", label = "z", secret = "GEZDGNBVGY3TQOJQ", counter = "3" },
   })

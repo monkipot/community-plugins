@@ -839,4 +839,18 @@ t.test("copying an HOTP code burns the counter and previews the next one", funct
   t.eq(string.find(saved or "", '"counter":5', 1, true) ~= nil, true)
 end)
 
+t.test("add refuses an invalid seed before any side effect", function()
+  local host = startService({ storage_mode = "keyring" })
+  host.command({ action = "add", issuer = "GitHub", label = "perso", type = "totp", seed = "ABC" })
+  t.eq(#host.state.index.accounts, 0)
+  t.eq(#host.processes, 0)
+  local sawLog = false
+  for _, line in host.logs do
+    if string.find(line, "invalid seed", 1, true) then
+      sawLog = true
+    end
+  end
+  t.eq(sawLog, true)
+end)
+
 return {}

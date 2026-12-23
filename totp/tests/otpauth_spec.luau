@@ -214,7 +214,7 @@ t.test("normalize coerces raw importer rows", function()
     type = "totp",
     issuer = "A",
     label = "",
-    secret = "jbsw y3dp",
+    secret = "jbsw y3dp ehpk 3pxp",
     digits = "8",
     period = "60",
   })
@@ -223,7 +223,7 @@ t.test("normalize coerces raw importer rows", function()
     type = "TOTP",
     issuer = "A",
     label = "",
-    secret = "JBSWY3DP",
+    secret = "JBSWY3DPEHPK3PXP",
     algorithm = "SHA1",
     digits = 8,
     period = 60,
@@ -262,6 +262,19 @@ t.test("isOtpauth dispatches otpauth URIs but not migration URIs", function()
   t.eq(otpauth.isOtpauth("otpauth-migration://offsite?data=x"), false)
   t.eq(otpauth.isOtpauth("https://example.com"), false)
   t.eq(otpauth.isOtpauth(nil), false)
+end)
+
+t.test("seeds shorter than 16 base32 characters are refused with seed_too_short", function()
+  local _, e1 = otpauth.normalize({ type = "totp", label = "x", secret = "JBSWY3DPEHPK3PX" })
+  t.eq(e1.code, "seed_too_short")
+  local _, e2 = otpauth.normalize({ type = "totp", label = "x", secret = "JBSWY3DPEHPK3PX=" })
+  t.eq(e2.code, "seed_too_short")
+  local ok, e3 = otpauth.normalize({ type = "totp", label = "x", secret = "JBSWY3DPEHPK3PXP" })
+  t.eq(ok ~= nil and e3 == nil, true)
+  local ok2, e4 = otpauth.normalize({ type = "totp", label = "x", secret = "jbswy3dpehpk3pxp" })
+  t.eq(ok2 ~= nil and e4 == nil, true)
+  t.eq(otpauth.validateSeed("JBSWY3DPEHPK3PX").code, "seed_too_short")
+  t.eq(otpauth.validateSeed("JBSWY3DPEHPK3PXP"), nil)
 end)
 
 return {}

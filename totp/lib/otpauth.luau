@@ -39,6 +39,8 @@ local function encodeQueryValue(s: string): string
   return percentEncode(s, "")
 end
 
+local SEED_MIN_CHARS = 16
+
 local function normalizeSecret(raw: string)
   local cleaned = string.gsub(tostring(raw), "[%s=]", "")
   cleaned = string.upper(cleaned)
@@ -51,6 +53,9 @@ local function normalizeSecret(raw: string)
   local rem = #cleaned % 8
   if rem == 1 or rem == 3 or rem == 6 then
     return nil, err("invalid_secret", "secret length is not a valid base32 encoding length")
+  end
+  if #cleaned < SEED_MIN_CHARS then
+    return nil, err("seed_too_short", "secret is too short (minimum 16 base32 characters)")
   end
   return cleaned, nil
 end
@@ -240,6 +245,11 @@ M.decodePercent = percentDecode
 
 function M.normalizeMeta(account: any)
   return normalizeAccount(account, { metaOnly = true })
+end
+
+function M.validateSeed(raw: string)
+  local _, e = normalizeSecret(tostring(raw or ""))
+  return e
 end
 
 return M

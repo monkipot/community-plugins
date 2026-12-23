@@ -5,6 +5,7 @@ local codegen = require("./lib/codegen.luau")
 local vault = require("./lib/vault.luau")
 local keyring = require("./lib/keyring.luau")
 local store = require("./lib/store.luau")
+local otpauth = require("./lib/otpauth.luau")
 local importSessionMod = require("./lib/import_session.luau")
 local exportSessionMod = require("./lib/export_session.luau")
 
@@ -270,6 +271,11 @@ local function addAccount(command)
   local seed = command.seed
   if seed == nil or seed == "" then
     noctalia.log("totp: add ignored, no seed")
+    return
+  end
+  local seedErr = otpauth.validateSeed(seed)
+  if seedErr ~= nil then
+    noctalia.log(`totp: invalid seed: {seedErr.message}`)
     return
   end
   noctalia.runAsync({ "openssl", "rand", "-hex", "16" }, function(result)
