@@ -1,7 +1,7 @@
 id = "monkipot/totp"
 name = "TOTP Authenticator"
 version = "0.1.0"
-plugin_api = 39
+plugin_api = 43
 author = "monkipot"
 license = "MIT"
 dependencies = ["oathtool", "secret-tool", "qrencode", "argon2", "openssl"]
