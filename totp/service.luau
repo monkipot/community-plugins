@@ -42,6 +42,7 @@ local indexSavePending = false
 local pinFailures = 0
 local pinBlockedUntil = 0
 local storageMismatch = false
+local lastBurnedCode = {}
 
 local function rebuildRowsById()
   rowsById = {}
@@ -106,6 +107,7 @@ local function lock()
   visible = {}
   lastSteps = {}
   codeErrors = {}
+  lastBurnedCode = {}
   if clipboardJob ~= nil then
     if noctalia.clipboardText() == clipboardJob.code then
       noctalia.copyToClipboard("", "text/plain")
@@ -394,26 +396,28 @@ local function scheduleClipboardWipe(value: string)
   end
 end
 
-local function touchAndSchedule(id: string?)
-  if id == nil or not unlocked then
+local function touchAndSchedule(id: string?, code: string?)
+  if id == nil or code == nil or code == "" then
+    return
+  end
+  if not unlocked then
     return
   end
   local row = rowsById[id]
   if row == nil then
     return
   end
-  local code = codegen.cached(id, row, noctalia.nowMs())
-  if code == nil then
-    return
-  end
   row.lastUsedAt = noctalia.nowMs()
-  if row.type == "HOTP" then
+  local burned = false
+  if row.type == "HOTP" and lastBurnedCode[id] ~= code then
+    lastBurnedCode[id] = code
     row.counter = (row.counter or 0) + 1
     codegen.invalidate(id)
+    burned = true
   end
   persistIndex()
   scheduleClipboardWipe(code)
-  if row.type == "HOTP" then
+  if burned then
     generateOne(id)
   end
 end
@@ -629,7 +633,7 @@ local function onCommand(command)
   elseif action == "move" then
     moveAccount(command.id, command.delta)
   elseif action == "copied" then
-    touchAndSchedule(command.id)
+    touchAndSchedule(command.id, command.code)
   end
 end
 

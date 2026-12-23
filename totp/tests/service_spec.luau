@@ -407,13 +407,13 @@ t.test("copied schedules an erase that clears only an unchanged clipboard", func
   host.drain("chmod", { exitCode = 0 })
   t.eq(host.finish("oathtool", { exitCode = 0, stdout = "123456\n" }), true)
 
-  host.command({ action = "copied", id = A1 })
+  host.command({ action = "copied", id = A1, code = "123456" })
   host.clock += 10_000
   host.clipboard = "something else"
   runtime.call("update")
   t.eq(host.clipboard, "something else")
   host.clipboard = "123456"
-  host.command({ action = "copied", id = A1 })
+  host.command({ action = "copied", id = A1, code = "123456" })
   host.clock += 10_000
   runtime.call("update")
   t.eq(host.clipboard, "")
@@ -609,13 +609,13 @@ t.test("lock wipes a pending clipboard job unless the clipboard changed", functi
 
   generateCode()
   host.clipboard = "123456"
-  host.command({ action = "copied", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
+  host.command({ action = "copied", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", code = "123456" })
   host.command({ action = "lock" })
   t.eq(host.clipboard, "")
 
   generateCode()
   host.clipboard = "123456"
-  host.command({ action = "copied", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
+  host.command({ action = "copied", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", code = "123456" })
   host.clipboard = "something else"
   host.command({ action = "lock" })
   t.eq(host.clipboard, "something else")
@@ -819,7 +819,8 @@ t.test("copying an HOTP code burns the counter and previews the next one", funct
   t.eq(host.state.codes.codes["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], "338314")
 
   host.clipboard = "338314"
-  host.command({ action = "copied", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
+  host.command({ action = "copied", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", code = "338314" })
+  host.command({ action = "copied", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", code = "338314" })
   host.drain("chmod", { exitCode = 0 })
   host.drain("umask", { exitCode = 0 })
   host.drain("chmod", { exitCode = 0 })
@@ -831,8 +832,18 @@ t.test("copying an HOTP code burns the counter and previews the next one", funct
   t.eq(string.find(hotpArgv or "", "--counter=5", 1, true) ~= nil, true)
   t.eq(host.state.codes.codes["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], "987654")
 
+  host.clipboard = "987654"
+  host.command({ action = "copied", id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", code = "987654" })
+  host.drain("chmod", { exitCode = 0 })
+  host.drain("umask", { exitCode = 0 })
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("oathtool", function(p)
+    return { exitCode = 0, stdout = "010101\n" }
+  end), true)
+  t.eq(host.state.codes.codes["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"], "010101")
+
   local saved = host.files["/data/accounts.json"]
-  t.eq(string.find(saved or "", '"counter":5', 1, true) ~= nil, true)
+  t.eq(string.find(saved or "", '"counter":6', 1, true) ~= nil, true)
 end)
 
 t.test("add refuses an invalid seed before any side effect", function()

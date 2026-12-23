@@ -87,7 +87,7 @@ function onActivate(id)
     if code ~= nil then
       noctalia.copyToClipboard(code, "text/plain")
       noctalia.osd.show("clipboard", if revealCodes then code else "••• •••")
-      state.send("copied", { id = rowId })
+      state.send("copied", { id = rowId, code = code })
     end
   end
 end
