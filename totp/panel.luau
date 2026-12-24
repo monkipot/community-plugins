@@ -15,6 +15,7 @@ local ctx = {
   confirmDraft = "",
   pinVisible = false,
   resetConfirm = nil,
+  pinChange = { current = "", next = "", confirm = "" },
   pinSeed = 0,
   copiedId = nil,
   copiedUntil = 0,
@@ -151,22 +152,97 @@ local function emptyCard(total: number)
   return parts.card({ parts.caption(tr("panel.no_match")) }, { key = "no-match", align = "center" })
 end
 
+local function changePinScreen()
+  local form = ctx.pinChange
+  local children = {}
+  if lock ~= nil and lock.error ~= nil then
+    if lock.error == "auth_failed" then
+      table.insert(children, parts.banner("error", "alert-circle", tr("panel.current_wrong"), nil, "pin-change-error"))
+    elseif lock.error == "weak_pin" then
+      table.insert(children, parts.banner("error", "shield", tr("panel.weak_pin"), nil, "pin-change-error"))
+    elseif lock.error == "vault_busy" then
+      table.insert(children, parts.banner("error", "timer", tr("panel.vault_busy"), nil, "pin-change-error"))
+    else
+      table.insert(children, parts.banner("error", "alert-circle", tr("panel.error_generic"), lock.error, "pin-change-error"))
+    end
+  end
+  table.insert(children, ui.input({
+    key = "pin-change-current",
+    password = true,
+    focus = true,
+    placeholder = tr("panel.current_pin_placeholder"),
+    onChange = function(value)
+      ctx.pinChange.current = value
+      render()
+    end,
+  }))
+  table.insert(children, ui.input({
+    key = "pin-change-next",
+    password = true,
+    placeholder = tr("panel.new_pin_placeholder"),
+    onChange = function(value)
+      ctx.pinChange.next = value
+      render()
+    end,
+  }))
+  table.insert(children, ui.input({
+    key = "pin-change-confirm",
+    password = true,
+    placeholder = tr("panel.confirm_pin_placeholder"),
+    onChange = function(value)
+      ctx.pinChange.confirm = value
+      render()
+    end,
+  }))
+  table.insert(children, ui.button({
+    key = "pin-change-submit",
+    text = tr("panel.change_pin"),
+    variant = "primary",
+    enabled = form.current ~= "" and form.next ~= "" and form.next == form.confirm,
+    onClick = function()
+      state.send("change_pin", { current = form.current, next = form.next })
+    end,
+  }))
+  table.insert(children, ui.button({
+    text = tr("panel.cancel"),
+    variant = "ghost",
+    onClick = function()
+      ctx.screen = nil
+      ctx.pinChange = { current = "", next = "", confirm = "" }
+      render()
+    end,
+  }))
+  return parts.card(children, { key = "pin-change", gap = 10 })
+end
+
 local function footerRow(count: number)
   local storageKey = if lock ~= nil and lock.mode == "keyring"
     then "settings.storage_mode.options.keyring"
     else "settings.storage_mode.options.vault"
-  return ui.row({ gap = 8, align = "center" }, parts.nodes(
-    parts.caption(`{count} · {tr(storageKey)}`, nil, { flexGrow = 1 }),
-    ui.button({
-      glyph = "settings",
+  local children = { parts.caption(`{count} · {tr(storageKey)}`, nil, { flexGrow = 1 }) }
+  if lock ~= nil and lock.mode == "vault" and lock.unlocked == true then
+    table.insert(children, ui.button({
+      key = "open-change-pin",
+      glyph = "key-round",
       variant = "ghost",
-      tooltip = tr("panel.settings"),
+      tooltip = tr("panel.change_pin"),
       onClick = function()
-        panel.close()
-        noctalia.openSettings()
+        ctx.pinChange = { current = "", next = "", confirm = "" }
+        ctx.screen = "pin-change"
+        render()
       end,
-    })
-  ))
+    }))
+  end
+  table.insert(children, ui.button({
+    glyph = "settings",
+    variant = "ghost",
+    tooltip = tr("panel.settings"),
+    onClick = function()
+      panel.close()
+      noctalia.openSettings()
+    end,
+  }))
+  return ui.row({ gap = 8, align = "center" }, children)
 end
 
 local function pinScreen()
@@ -380,10 +456,15 @@ function render()
       end,
       onRender = render,
     }))
+  elseif ctx.screen == "pin-change" then
+    table.insert(body, changePinScreen())
   elseif index == nil then
     table.insert(body, parts.card({ parts.caption(tr("panel.starting")) }, { key = "starting" }))
   else
     local rows = filteredRows()
+    if lock ~= nil and lock.pinChanged == true then
+      table.insert(body, parts.banner("success", "shield-check", tr("panel.pin_changed"), nil, "pin-changed"))
+    end
     if lock ~= nil and lock.indexError == true then
       table.insert(body, parts.banner("error", "alert-circle", tr("panel.index_error"), nil, "index-error"))
     end
@@ -436,6 +517,10 @@ noctalia.state.watch(state.LOCK, function(value)
     ctx.pinSeed += 1
   else
     ctx.copiedId = nil
+  end
+  if value ~= nil and value.pinChanged == true then
+    ctx.screen = nil
+    ctx.pinChange = { current = "", next = "", confirm = "" }
   end
   render()
 end)

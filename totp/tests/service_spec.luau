@@ -968,4 +968,72 @@ t.test("reset_vault deletes both vault files and reopens the creation screen", f
   t.eq(host.state.codes.codes, {})
 end)
 
+t.test("change_pin re-keys the vault and keeps the session unlocked", function()
+  local host, runtime = startService(nil, { ["/data/accounts.json"] = ACCOUNTS_JSON })
+  startUnlocked(host, runtime)
+
+  host.command({ action = "change_pin", current = "1234", next = "new-pin-456" })
+  host.drain("umask", { exitCode = 0 })
+  t.eq(host.finish("argon2", { exitCode = 0, stdout = ARGON2_OK }), true)
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("dgst", function(p)
+    return { exitCode = 0, stdout = (host.files[p.argv[6]] or "") .. "\n" }
+  end), true)
+  t.eq(host.finish("enc -d", { exitCode = 0 }, function(p)
+    host.files[p.argv[8]] = PAYLOAD
+  end), true)
+
+  host.drain("umask", { exitCode = 0 })
+  t.eq(host.finish("rand", { exitCode = 0, stdout = SALT }), true)
+  t.eq(host.finish("rand", { exitCode = 0, stdout = IV }), true)
+  t.eq(host.finish("argon2", { exitCode = 0, stdout = ARGON2_OK }), true)
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("enc -aes", { exitCode = 0 }, function(p)
+    host.files[p.argv[8]] = "REKEYED"
+  end), true)
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("dgst", function(p)
+    return { exitCode = 0, stdout = (host.files[p.argv[6]] or "") .. "\n" }
+  end), true)
+  host.drain("chmod", { exitCode = 0 })
+
+  t.eq(host.state.lock.unlocked, true)
+  t.eq(host.state.lock.pinChanged, true)
+  t.eq(host.state.lock.error, nil)
+end)
+
+t.test("a wrong current pin refuses the change without re-keying", function()
+  local host, runtime = startService(nil, { ["/data/accounts.json"] = ACCOUNTS_JSON })
+  startUnlocked(host, runtime)
+
+  host.command({ action = "change_pin", current = "9999", next = "new-pin-456" })
+  host.drain("umask", { exitCode = 0 })
+  t.eq(host.finish("argon2", { exitCode = 0, stdout = ARGON2_WRONG }), true)
+  host.drain("chmod", { exitCode = 0 })
+  t.eq(host.finish("dgst", function(p)
+    return { exitCode = 0, stdout = (host.files[p.argv[6]] or "") .. "\n" }
+  end), true)
+  t.eq(host.state.lock.error, "auth_failed")
+  t.eq(host.state.lock.pinChanged, nil)
+end)
+
+t.test("change_pin is refused while a vault save is in flight", function()
+  local host, runtime = startService(nil, { ["/data/accounts.json"] = ACCOUNTS_JSON })
+  startUnlocked(host, runtime)
+
+  host.command({ action = "add", issuer = "A", label = "b", type = "totp", seed = SEED })
+  t.eq(host.finish("rand", { exitCode = 0, stdout = string.rep("11", 16) }), true)
+  host.drain("umask", { exitCode = 0 })
+
+  host.command({ action = "change_pin", current = "1234", next = "new-pin-456" })
+  local sawBusy = false
+  for _, line in host.logs do
+    if string.find(line, "vault save is in flight", 1, true) then
+      sawBusy = true
+    end
+  end
+  t.eq(sawBusy, true)
+  t.eq(host.state.lock.error, "vault_busy")
+end)
+
 return {}

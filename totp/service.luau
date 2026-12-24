@@ -217,6 +217,43 @@ local function persistIndex()
   end)
 end
 
+local function changePin(current: string?, next: string?)
+  if storageMode ~= "vault" or not unlocked then
+    noctalia.log("totp: change pin ignored")
+    return
+  end
+  if savingVault then
+    noctalia.log("totp: change pin refused, a vault save is in flight")
+    publishLock("vault_busy")
+    return
+  end
+  if type(current) ~= "string" or type(next) ~= "string" or current == "" or next == "" then
+    publishLock("missing_pin")
+    return
+  end
+  savingVault = true
+  vault.load(vaultDeps, current, function(payload, loadErr)
+    if loadErr ~= nil then
+      savingVault = false
+      publishLock(loadErr.code)
+      return
+    end
+    vault.save(vaultDeps, next, payload, function(saveErr, savedKeys)
+      savingVault = false
+      if saveErr ~= nil then
+        publishLock(saveErr.code)
+        return
+      end
+      vaultKeys = savedKeys
+      publishLock(nil, { pinChanged = true })
+      if vaultSavePending then
+        vaultSavePending = false
+        persistVault()
+      end
+    end)
+  end)
+end
+
 local function unlock(pin: string?)
   if storageMode == "keyring" then
     unlocked = true
@@ -644,6 +681,8 @@ local function onCommand(command)
     moveAccount(command.id, command.delta)
   elseif action == "copied" then
     touchAndSchedule(command.id, command.code)
+  elseif action == "change_pin" then
+    changePin(command.current, command.next)
   end
 end
 
